@@ -2177,3 +2177,35 @@ input[type="range"] {
   background: var(--primary-weak);
   border-color: var(--focus);
 }
+
+/* ---------------------------- 表格拖拽交互样式 ---------------------------- */
+
+.note-editor table {
+  table-layout: fixed;
+}
+
+.note-editor td,
+.note-editor th {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.note-editor[data-resize="col"],
+.note-editor[data-resize="col"] * {
+  cursor: col-resize !important;
+}
+
+.note-editor[data-resize="row"],
+.note-editor[data-resize="row"] * {
+  cursor: row-resize !important;
+}
+
+body.is-resizing-col,
+body.is-resizing-col * {
+  cursor: col-resize !important;
+}
+
+body.is-resizing-row,
+body.is-resizing-row * {
+  cursor: row-resize !important;
+}

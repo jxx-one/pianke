@@ -93,12 +93,19 @@ function safeLinkHref(value: string | null): string | null {
 /** 允许设置 text-align 的块级标签 */
 const ALIGN_TAGS = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'LI', 'TD', 'TH']);
 const ALIGN_PATTERN = /^(left|center|right|justify)$/;
+const SIZE_PATTERN = /^\d{1,4}(\.\d+)?(px|%)$/;
 
 function readAlign(element: HTMLElement): string | null {
   const inline = element.style?.textAlign;
   if (inline && ALIGN_PATTERN.test(inline)) return inline;
   const attr = element.getAttribute('align');
   return attr && ALIGN_PATTERN.test(attr) ? attr : null;
+}
+
+/** 表格单元格的宽/高（拖拽调列宽、行高后要能存下来） */
+function readBoxSize(element: HTMLElement, property: 'width' | 'height'): string | null {
+  const inline = element.style?.[property];
+  return inline && SIZE_PATTERN.test(inline) ? inline : null;
 }
 
 function copyNodes(from: Node, to: Node): void {
@@ -148,10 +155,18 @@ function copyNodes(from: Node, to: Node): void {
       if (value !== null) clean.setAttribute(attr, value);
     }
 
-    // 只保留 text-align 这一种内联样式，居中/居左/居右就靠它
+    // 只保留 text-align（以及表格单元格的宽高），杜绝其它内联样式
     if (ALIGN_TAGS.has(tag)) {
+      const styles: string[] = [];
       const align = readAlign(el);
-      if (align) clean.setAttribute('style', `text-align: ${align}`);
+      if (align) styles.push(`text-align: ${align}`);
+      if (tag === 'TD' || tag === 'TH') {
+        const width = readBoxSize(el, 'width');
+        if (width) styles.push(`width: ${width}`);
+        const height = readBoxSize(el, 'height');
+        if (height) styles.push(`height: ${height}`);
+      }
+      if (styles.length > 0) clean.setAttribute('style', styles.join('; '));
     }
 
     if (tag === 'A') {
@@ -368,4 +383,5 @@ export function markdownTableToHtml(text: string): string | null {
 
   return `<table><tbody>${head}${body}</tbody></table>`;
 }
+
 

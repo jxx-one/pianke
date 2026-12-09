@@ -493,6 +493,11 @@ function bindEditorEvents(): void {
   editorEl.addEventListener('mouseup', updateFormatState);
   // 编辑态里浏览器会吞掉链接点击，这里自己接管（附件卡片 → 下载，外链 → 新标签）
   editorEl.addEventListener('click', onEditorLinkClick);
+  // 表格：拖边框调列宽 / 行高
+  editorEl.addEventListener('pointerdown', onTablePointerDown, true);
+  editorEl.addEventListener('pointermove', onTablePointerMove);
+  editorEl.addEventListener('pointerup', onTablePointerUp);
+  editorEl.addEventListener('pointercancel', onTablePointerUp);
 
   const fileInput = q<HTMLInputElement>('[data-file-input]');
   fileInput?.addEventListener('change', () => {
@@ -2206,5 +2211,129 @@ function openTableMenu(anchor: HTMLElement): void {
       });
     },
   );
+}
+
+
+/* ---------------------------- 表格拖拽改宽高 ---------------------------- */
+
+interface TableResizeSession {
+  mode: 'col' | 'row';
+  table: HTMLTableElement;
+  index: number;
+  startPos: number;
+  startSize: number;
+  widths: number[];
+}
+
+let tableResize: TableResizeSession | null = null;
+const TABLE_MIN_COL = 40;
+const TABLE_MIN_ROW = 28;
+const TABLE_BORDER_HIT = 6;
+
+function columnWidths(table: HTMLTableElement): number[] {
+  const firstRow = table.rows[0];
+  if (!firstRow) return [];
+  return Array.from(firstRow.cells).map((cell) => Math.round(cell.getBoundingClientRect().width));
+}
+
+function applyColumnWidths(table: HTMLTableElement, widths: number[]): void {
+  table.style.tableLayout = 'fixed';
+  for (const row of Array.from(table.rows) as HTMLTableRowElement[]) {
+    (Array.from(row.cells) as HTMLTableCellElement[]).forEach((cell, index) => {
+      const width = widths[index];
+      if (typeof width === 'number') cell.style.width = `${Math.round(width)}px`;
+    });
+  }
+}
+
+/** 命中单元格右边缘（列）或下边缘（行） */
+function hitTableBorder(
+  event: PointerEvent,
+): { table: HTMLTableElement; mode: 'col' | 'row'; index: number } | null {
+  const target = event.target as HTMLElement | null;
+  const cell = target?.closest('td, th') as HTMLTableCellElement | null;
+  if (!cell) return null;
+  const table = cell.closest('table') as HTMLTableElement | null;
+  if (!table) return null;
+  const row = cell.parentElement as HTMLTableRowElement | null;
+  if (!row) return null;
+
+  const rect = cell.getBoundingClientRect();
+  if (rect.right - event.clientX <= TABLE_BORDER_HIT) return { table, mode: 'col', index: cell.cellIndex };
+  if (rect.bottom - event.clientY <= TABLE_BORDER_HIT) return { table, mode: 'row', index: row.rowIndex };
+  return null;
+}
+
+function onTablePointerDown(event: PointerEvent): void {
+  const hit = hitTableBorder(event);
+  if (!hit) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+
+  if (hit.mode === 'col') {
+    const widths = columnWidths(hit.table);
+    applyColumnWidths(hit.table, widths);
+    tableResize = {
+      mode: 'col',
+      table: hit.table,
+      index: hit.index,
+      startPos: event.clientX,
+      startSize: widths[hit.index] ?? 120,
+      widths,
+    };
+    document.body.classList.add('is-resizing-col');
+  } else {
+    const row = hit.table.rows[hit.index] ?? null;
+    tableResize = {
+      mode: 'row',
+      table: hit.table,
+      index: hit.index,
+      startPos: event.clientY,
+      startSize: row ? Math.round(row.getBoundingClientRect().height) : 40,
+      widths: [],
+    };
+    document.body.classList.add('is-resizing-row');
+  }
+
+  try {
+    (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
+  } catch {
+    /* 部分环境不支持指针捕获，不影响拖拽 */
+  }
+}
+
+function onTablePointerMove(event: PointerEvent): void {
+  if (tableResize) {
+    if (tableResize.mode === 'col') {
+      const delta = event.clientX - tableResize.startPos;
+      const width = Math.max(TABLE_MIN_COL, tableResize.startSize + delta);
+      const widths = [...tableResize.widths];
+      widths[tableResize.index] = width;
+      applyColumnWidths(tableResize.table, widths);
+    } else {
+      const delta = event.clientY - tableResize.startPos;
+      const height = Math.max(TABLE_MIN_ROW, tableResize.startSize + delta);
+      const row = tableResize.table.rows[tableResize.index];
+      if (row) {
+        for (const cell of Array.from(row.cells)) {
+          (cell as HTMLTableCellElement).style.height = `${Math.round(height)}px`;
+        }
+      }
+    }
+    return;
+  }
+
+  const hit = hitTableBorder(event);
+  if (editorEl) editorEl.dataset.resize = hit ? hit.mode : '';
+}
+
+function onTablePointerUp(): void {
+  if (editorEl) editorEl.dataset.resize = '';
+  document.body.classList.remove('is-resizing-col', 'is-resizing-row');
+  if (!tableResize) return;
+  tableResize = null;
+  syncEditorState();
+  scheduleSave();
 }
 
