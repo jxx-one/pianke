@@ -1,0 +1,35 @@
+{
+  "name": "pianke",
+  "version": "0.1.0",
+  "private": true,
+  "description": "片刻 pianke · 极简私人便笺，Cloudflare Workers + Static Assets + D1",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "concurrently -n web,worker -c cyan,magenta \"npm:dev:web\" \"npm:dev:worker\"",
+    "dev:web": "vite",
+    "dev:worker": "wrangler dev",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "check": "npm run typecheck && npm run build",
+    "db:local": "wrangler d1 migrations apply notes-db --local",
+    "db:remote": "wrangler d1 migrations apply notes-db --remote",
+    "config:inject-d1": "node scripts/inject-d1-id.mjs",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^5.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@types/node": "^26.6.11",
+    "concurrently": "^10.1.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.2",
+    "wrangler": "^4.172.1"
+  }
+}
+

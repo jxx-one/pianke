@@ -1,0 +1,289 @@
+/**
+ * 便笺的富文本层：所见即所得（contenteditable），不涉及任何 Markdown 语法。
+ * 这里的职责是：白名单清洗、格式命令、附件插入、图片压缩。
+ */
+
+type AttachmentUrl = string;
+
+const DROP_TAGS = new Set([
+  'SCRIPT',
+  'STYLE',
+  'IFRAME',
+  'OBJECT',
+  'EMBED',
+  'LINK',
+  'META',
+  'NOSCRIPT',
+  'TEMPLATE',
+  'FORM',
+  'INPUT',
+  'BUTTON',
+  'TEXTAREA',
+  'SELECT',
+  'SVG',
+  'MATH',
+]);
+
+/** 允许保留的标签 → 允许保留的属性 */
+const ALLOWED: Record<string, string[]> = {
+  B: [],
+  STRONG: [],
+  I: [],
+  EM: [],
+  U: [],
+  S: [],
+  STRIKE: [],
+  DEL: [],
+  BR: [],
+  DIV: [],
+  P: [],
+  SPAN: [],
+  UL: [],
+  OL: [],
+  LI: [],
+  BLOCKQUOTE: [],
+  PRE: [],
+  CODE: [],
+  H1: [],
+  H2: [],
+  H3: [],
+  HR: [],
+  TABLE: [],
+  THEAD: [],
+  TBODY: [],
+  TR: [],
+  TD: [],
+  TH: [],
+  IMG: [],
+  VIDEO: [],
+  AUDIO: [],
+  A: ['href', 'target', 'rel', 'class'],
+};
+
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function attachmentUrl(value: string | null): AttachmentUrl | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  return /^\/api\/attachments\/[0-9a-f-]{36}$/i.test(trimmed) ? trimmed : null;
+}
+
+function safeImageSrc(value: string | null): string | null {
+  const local = attachmentUrl(value);
+  if (local) return local;
+  const trimmed = value?.trim() ?? '';
+  return /^data:image\/(png|jpeg|webp|gif|avif);base64,/i.test(trimmed) ? trimmed : null;
+}
+
+function safeLinkHref(value: string | null): string | null {
+  const local = attachmentUrl(value);
+  if (local) return local;
+  const trimmed = value?.trim() ?? '';
+  if (/^(https?:|mailto:)/i.test(trimmed)) return trimmed;
+  return null;
+}
+
+/** 允许设置 text-align 的块级标签 */
+const ALIGN_TAGS = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'LI', 'TD', 'TH']);
+const ALIGN_PATTERN = /^(left|center|right|justify)$/;
+
+function readAlign(element: HTMLElement): string | null {
+  const inline = element.style?.textAlign;
+  if (inline && ALIGN_PATTERN.test(inline)) return inline;
+  const attr = element.getAttribute('align');
+  return attr && ALIGN_PATTERN.test(attr) ? attr : null;
+}
+
+function copyNodes(from: Node, to: Node): void {
+  for (const child of Array.from(from.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      to.appendChild(document.createTextNode(child.nodeValue ?? ''));
+      continue;
+    }
+    if (child.nodeType !== Node.ELEMENT_NODE) continue;
+
+    const el = child as HTMLElement;
+    const tag = el.tagName.toUpperCase();
+    if (DROP_TAGS.has(tag)) continue;
+
+    if (tag === 'IMG') {
+      const src = safeImageSrc(el.getAttribute('src'));
+      if (!src) continue;
+      const img = document.createElement('img');
+      img.setAttribute('src', src);
+      img.setAttribute('alt', el.getAttribute('alt') ?? '');
+      img.setAttribute('loading', 'lazy');
+      to.appendChild(img);
+      continue;
+    }
+
+    if (tag === 'VIDEO' || tag === 'AUDIO') {
+      const src = attachmentUrl(el.getAttribute('src'));
+      if (!src) continue;
+      const media = document.createElement(tag.toLowerCase()) as HTMLMediaElement;
+      media.setAttribute('src', src);
+      media.controls = true;
+      media.preload = 'metadata';
+      if (tag === 'VIDEO') media.setAttribute('playsinline', '');
+      to.appendChild(media);
+      continue;
+    }
+
+    if (!(tag in ALLOWED)) {
+      // 未知标签：剥壳留内容（例如 <h4>、<font>）
+      copyNodes(el, to);
+      continue;
+    }
+
+    const clean = document.createElement(tag.toLowerCase());
+    for (const attr of ALLOWED[tag] ?? []) {
+      const value = el.getAttribute(attr);
+      if (value !== null) clean.setAttribute(attr, value);
+    }
+
+    // 只保留 text-align 这一种内联样式，居中/居左/居右就靠它
+    if (ALIGN_TAGS.has(tag)) {
+      const align = readAlign(el);
+      if (align) clean.setAttribute('style', `text-align: ${align}`);
+    }
+
+    if (tag === 'A') {
+      const href = safeLinkHref(clean.getAttribute('href'));
+      if (!href) {
+        copyNodes(el, to);
+        continue;
+      }
+      clean.setAttribute('href', href);
+      if (/^https?:/i.test(href)) {
+        clean.setAttribute('target', '_blank');
+        clean.setAttribute('rel', 'noopener noreferrer');
+      }
+      const className = clean.getAttribute('class');
+      if (className !== 'file-chip') clean.removeAttribute('class');
+    }
+
+    copyNodes(el, clean);
+    to.appendChild(clean);
+  }
+}
+
+/** 白名单清洗：用于粘贴、载入、保存前 */
+export function sanitizeHtml(html: string): string {
+  if (!html) return '';
+  const parsed = new DOMParser().parseFromString(`<div id="rt-root">${html}</div>`, 'text/html');
+  const source = parsed.getElementById('rt-root');
+  const out = document.createElement('div');
+  if (source) copyNodes(source, out);
+  return out.innerHTML;
+}
+
+export function textContentOf(html: string): string {
+  if (!html) return '';
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  return (holder.textContent ?? '').replace(/\u00a0/g, ' ');
+}
+
+/** 只有空白 / 空标签时视为空便笺，保存成空字符串以便显示占位符 */
+export function isEmptyContent(html: string): boolean {
+  if (!html) return true;
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  if (holder.querySelector('img, video, audio')) return false;
+  return textContentOf(html).trim() === '';
+}
+
+/* --------------------------------- 格式命令 -------------------------------- */
+
+export function execFormat(command: string, value?: string): void {
+  document.execCommand(command, false, value);
+}
+
+export function isFormatActive(command: string): boolean {
+  try {
+    return document.queryCommandState(command);
+  } catch {
+    return false;
+  }
+}
+
+/** 在光标处插入一段 HTML，并在后面留一行可继续输入的位置 */
+export function insertBlock(html: string): void {
+  const appended = `${html}<div><br></div>`;
+  const ok = document.execCommand('insertHTML', false, appended);
+  if (ok) return;
+
+  const selection = window.getSelection();
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  if (!range) return;
+  range.deleteContents();
+  range.insertNode(range.createContextualFragment(appended));
+  selection?.collapseToEnd();
+}
+
+/* ---------------------------------- 附件 ---------------------------------- */
+
+export type FileKind = 'image' | 'video' | 'audio' | 'file';
+
+export function fileKind(mime: string): FileKind {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'file';
+}
+
+export function buildEmbedHtml(attachment: { url: string; mime: string; name: string }): string {
+  const kind = fileKind(attachment.mime);
+  const name = escapeHtml(attachment.name);
+  if (kind === 'image') {
+    return `<img src="${attachment.url}" alt="${name}">`;
+  }
+  if (kind === 'video') {
+    return `<video src="${attachment.url}" controls preload="metadata" playsinline></video>`;
+  }
+  if (kind === 'audio') {
+    return `<audio src="${attachment.url}" controls preload="metadata"></audio>`;
+  }
+  return `<a class="file-chip" href="${attachment.url}" target="_blank" rel="noopener">${name}</a>`;
+}
+
+/**
+ * 图片上传前压缩：长边 ≤ 1600，转 WebP，体积通常降到原来的 1/5。
+ * 视频与其它文件原样上传。
+ */
+export async function compressImage(file: File): Promise<File> {
+  if (!file.type.startsWith('image/') || file.type === 'image/gif' || file.type === 'image/svg+xml') {
+    return file;
+  }
+  if (file.size < 250 * 1024) return file;
+
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxSide = 1600;
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82));
+    if (!blob || blob.size >= file.size) return file;
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
+    return new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+  } catch {
+    return file;
+  }
+}

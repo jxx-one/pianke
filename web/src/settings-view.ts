@@ -1,0 +1,380 @@
+import { extraApi, type AppSettings } from './api';
+import { icon } from './icons';
+
+/** 设置页：站点 / 编辑器 / 同步 / 版本历史 / 分享 / WebDAV 备份 / 数据 / 账号 */
+
+export interface SettingsContext {
+  settings: AppSettings;
+  onBack: () => void;
+  onSaved: (settings: AppSettings) => void;
+  onPassword: () => void;
+  onLogout: () => void;
+  onOpenShares: () => void;
+  toast: (message: string, kind?: 'info' | 'error') => void;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatTime(timestamp: number): string {
+  if (!timestamp) return '从未备份';
+  const date = new Date(timestamp);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const FONT_SIZES = [14, 15, 16, 17, 18, 20];
+const LINE_HEIGHTS = [1.6, 1.75, 1.85, 2.0, 2.2];
+
+function option(value: string | number, label: string, current: string | number): string {
+  const selected = String(value) === String(current) ? ' selected' : '';
+  return `<option value="${value}"${selected}>${label}</option>`;
+}
+
+export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext): void {
+  const s = ctx.settings;
+
+  container.innerHTML = `
+    <div class="page">
+      <header class="page-head">
+        <button class="icon-btn" data-back aria-label="返回便笺" title="返回便笺">←</button>
+        <h1 class="page-title">设置</h1>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" data-save>保存设置</button>
+      </header>
+      <div class="page-scroll">
+        <section class="card">
+          <h2 class="card-title">站点</h2>
+          <div class="field">
+            <label for="set-site-name">系统名称</label>
+            <input class="input" id="set-site-name" data-set="siteName" value="${escapeHtml(s.siteName)}" maxlength="60" />
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="set-site-desc">站点描述</label>
+            <input class="input" id="set-site-desc" data-set="siteDescription" value="${escapeHtml(s.siteDescription)}" maxlength="160" />
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">编辑器</h2>
+          <p class="card-desc">控制便笺正文的显示效果，保存后立即生效。</p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="set-font-size">字号（12–48 px）</label>
+              <input class="input" id="set-font-size" type="number" min="12" max="48" step="1" data-set="editorFontSize" value="${s.editorFontSize}" />
+            </div>
+            <div class="field">
+              <label for="set-line-height">行距（1.2–3.6）</label>
+              <input class="input" id="set-line-height" type="number" min="1.2" max="3.6" step="0.05" data-set="editorLineHeight" value="${s.editorLineHeight}" />
+            </div>
+            <div class="field">
+              <label for="set-font-family">字体</label>
+              <select class="input" id="set-font-family" data-set="editorFontFamily">
+                ${option('sans', '系统无衬线', s.editorFontFamily)}
+                ${option('serif', '衬线（宋体感）', s.editorFontFamily)}
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="set-autosave">自动保存延迟（毫秒）</label>
+            <input class="input" id="set-autosave" type="number" min="200" max="5000" step="100" data-set="autosaveDelayMs" value="${s.autosaveDelayMs}" />
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">同步</h2>
+          <div class="field" style="margin-bottom:0">
+            <label for="set-sync">多端刷新间隔（秒，0 = 关闭）</label>
+            <input class="input" id="set-sync" type="number" min="0" max="900" step="5" data-set="syncIntervalSeconds" value="${s.syncIntervalSeconds}" />
+          </div>
+          <p class="hint" style="margin-top:var(--space-3)">多个设备同时打开时，按这个间隔拉取最新便笺列表。</p>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">背景图</h2>
+          <p class="card-desc">登录页与笔记页可各设一张背景图（PNG / JPEG / WebP / AVIF，≤6MB）。设了笔记页背景后，便笺会变成浮在背景上的纸片。</p>
+          <div class="bg-grid">
+            ${(['login', 'app'] as const)
+              .map((target) => {
+                const version = target === 'login' ? s.backgrounds.login : s.backgrounds.app;
+                const label = target === 'login' ? '登录页背景' : '笔记页背景';
+                return `<div class="bg-slot">
+                  <div class="bg-preview" data-bg-preview="${target}">${
+                    version
+                      ? `<img src="/api/public/background/${target}?v=${version}" alt="${label}" />`
+                      : '<span>未设置</span>'
+                  }</div>
+                  <div class="bg-actions">
+                    <span class="bg-name">${label}</span>
+                    <label class="btn btn-ghost file-btn">${version ? '更换' : '上传'}<input type="file" accept="image/png,image/jpeg,image/webp,image/avif" data-bg-input="${target}" hidden /></label>
+                    <button class="btn btn-ghost" data-bg-remove="${target}" ${version ? '' : 'disabled'}>移除</button>
+                  </div>
+                </div>`;
+              })
+              .join('')}
+          </div>
+          <div class="field" style="margin-top:var(--space-4);margin-bottom:0">
+            <label for="set-bg-overlay">背景蒙版浓度 <span data-overlay-value>${s.backgrounds.overlay}%</span></label>
+            <input id="set-bg-overlay" type="range" min="0" max="90" step="5" data-set="backgrounds.overlay" value="${s.backgrounds.overlay}" />
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">版本历史</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="set-history-interval">自动存档间隔（分钟，0 = 每次保存）</label>
+              <input class="input" id="set-history-interval" type="number" min="0" max="1440" step="1" data-set="historyIntervalMinutes" value="${s.historyIntervalMinutes}" />
+            </div>
+            <div class="field">
+              <label for="set-history-retention">每篇保留版本数</label>
+              <input class="input" id="set-history-retention" type="number" min="1" max="200" step="1" data-set="historyRetention" value="${s.historyRetention}" />
+            </div>
+          </div>
+          <p class="hint">每次保存内容时按间隔自动存档，可在便笺「⋯ → 版本历史」里查看与回滚。</p>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">分享</h2>
+          <div class="field">
+            <label for="set-share-expiry">默认有效期（天，0 = 永久）</label>
+            <input class="input" id="set-share-expiry" type="number" min="0" max="365" step="1" data-set="shareDefaultExpiryDays" value="${s.shareDefaultExpiryDays}" />
+          </div>
+          <button class="btn btn-ghost" data-shares>${icon.file}管理分享链接</button>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">WebDAV 备份</h2>
+          <p class="card-desc">把全部便笺导出成 JSON，定时推送到你的 WebDAV 目录，并按保留份数自动清理旧文件。</p>
+          <label class="switch-row">
+            <input type="checkbox" data-set="webdav.enabled" ${s.webdav.enabled ? 'checked' : ''} />
+            <span>启用定时备份</span>
+          </label>
+          <div class="field">
+            <label for="set-dav-url">WebDAV 地址</label>
+            <input class="input" id="set-dav-url" data-set="webdav.url" value="${escapeHtml(s.webdav.url)}" placeholder="https://dav.example.com/remote.php/dav/files/me/" />
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="set-dav-user">用户名</label>
+              <input class="input" id="set-dav-user" data-set="webdav.username" value="${escapeHtml(s.webdav.username)}" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="set-dav-pass">密码</label>
+              <input class="input" id="set-dav-pass" type="password" data-set="webdav.password" autocomplete="new-password" placeholder="${s.webdav.passwordSet ? '已设置，留空则不修改' : '未设置'}" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="set-dav-path">子目录</label>
+              <input class="input" id="set-dav-path" data-set="webdav.path" value="${escapeHtml(s.webdav.path)}" placeholder="notes/" />
+            </div>
+            <div class="field">
+              <label for="set-dav-interval">频率（小时）</label>
+              <input class="input" id="set-dav-interval" type="number" min="1" max="720" step="1" data-set="webdav.intervalHours" value="${s.webdav.intervalHours}" />
+            </div>
+            <div class="field">
+              <label for="set-dav-retention">保留份数</label>
+              <input class="input" id="set-dav-retention" type="number" min="1" max="200" step="1" data-set="webdav.retention" value="${s.webdav.retention}" />
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn btn-ghost" data-backup>立即备份</button>
+            <span class="hint" data-backup-status>上次：${formatTime(s.webdav.lastRunAt)}${s.webdav.lastStatus ? ` · ${escapeHtml(s.webdav.lastStatus)}` : ''}</span>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">数据</h2>
+          <div class="row">
+            <button class="btn btn-ghost" data-export>${icon.download}导出 JSON</button>
+            <label class="btn btn-ghost file-btn">导入 JSON<input type="file" accept="application/json,.json" data-import hidden /></label>
+            <label class="switch-row" style="margin:0">
+              <input type="checkbox" data-import-replace />
+              <span>替换现有便笺</span>
+            </label>
+            <button class="btn btn-ghost" data-prune>清理未引用附件</button>
+          </div>
+          <p class="hint" style="margin-top:var(--space-3)">导入默认是合并模式；勾选「替换现有便笺」会先清空全部便笺，请先导出备份。</p>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">账号与安全</h2>
+          <div class="field">
+            <label for="set-session-days">登录保持天数（1–365，默认 7）</label>
+            <input class="input" id="set-session-days" type="number" min="1" max="365" step="1" data-set="sessionDays" value="${s.sessionDays}" />
+          </div>
+          <p class="hint" style="margin-bottom:var(--space-4)">登录后多少天内免重登。改小只影响之后新登录的会话，已登录的设备仍按原有效期。</p>
+          <div class="row">
+            <button class="btn btn-ghost" data-password>修改密码</button>
+            <button class="btn btn-ghost" data-logout>退出登录</button>
+          </div>
+        </section>
+      </div>
+    </div>`;
+
+  const statusEl = container.querySelector<HTMLElement>('[data-backup-status]');
+  const saveButton = container.querySelector<HTMLButtonElement>('[data-save]');
+
+  container.querySelector<HTMLElement>('[data-back]')?.addEventListener('click', () => ctx.onBack());
+  container.querySelector<HTMLElement>('[data-shares]')?.addEventListener('click', () => ctx.onOpenShares());
+  container.querySelector<HTMLElement>('[data-password]')?.addEventListener('click', () => ctx.onPassword());
+  container.querySelector<HTMLElement>('[data-logout]')?.addEventListener('click', () => ctx.onLogout());
+  container.querySelector<HTMLElement>('[data-export]')?.addEventListener('click', () => {
+    window.location.assign('/api/export');
+  });
+
+  container.querySelector<HTMLElement>('[data-prune]')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const removed = await extraApi.pruneAttachments();
+        ctx.toast(removed > 0 ? `已清理 ${removed} 个未引用附件` : '没有需要清理的附件');
+      } catch (error) {
+        ctx.toast(error instanceof Error ? error.message : '清理失败', 'error');
+      }
+    })();
+  });
+
+  container.querySelector<HTMLInputElement>('[data-import]')?.addEventListener('change', (event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const replace = container.querySelector<HTMLInputElement>('[data-import-replace]')?.checked === true;
+    void (async () => {
+      try {
+        const text = await file.text();
+        const payload = JSON.parse(text) as unknown;
+        const result = await extraApi.importJson(payload, replace ? 'replace' : 'merge');
+        ctx.toast(`导入完成：${result.imported} 篇${result.skipped ? `，跳过 ${result.skipped} 篇` : ''}`);
+      } catch (error) {
+        ctx.toast(error instanceof Error ? error.message : '导入失败', 'error');
+      } finally {
+        input.value = '';
+      }
+    })();
+  });
+
+  container.querySelector<HTMLElement>('[data-backup]')?.addEventListener('click', (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    button.textContent = '备份中…';
+    void (async () => {
+      try {
+        const result = await extraApi.runBackup();
+        ctx.toast(result.message, result.ok ? 'info' : 'error');
+        if (statusEl) {
+          statusEl.textContent = `上次：${formatTime(result.webdav.lastRunAt)} · ${result.webdav.lastStatus}`;
+        }
+      } catch (error) {
+        ctx.toast(error instanceof Error ? error.message : '备份失败', 'error');
+      } finally {
+        button.disabled = false;
+        button.textContent = '立即备份';
+      }
+    })();
+  });
+
+  // 背景图：上传 / 移除 / 蒙版实时预览
+  const rerender = (settings: AppSettings): void => {
+    renderSettingsPage(container, { ...ctx, settings });
+  };
+
+  container.querySelectorAll<HTMLInputElement>('[data-bg-input]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const target = input.dataset.bgInput;
+      const file = input.files?.[0];
+      if (!target || !file) return;
+      void (async () => {
+        try {
+          const result = await extraApi.uploadBackground(target === 'login' ? 'login' : 'app', file);
+          ctx.onSaved(result.settings);
+          ctx.toast('背景图已更新');
+          rerender(result.settings);
+        } catch (error) {
+          ctx.toast(error instanceof Error ? error.message : '上传失败', 'error');
+        } finally {
+          input.value = '';
+        }
+      })();
+    });
+  });
+
+  container.querySelectorAll<HTMLElement>('[data-bg-remove]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const target = button.dataset.bgRemove;
+      if (!target) return;
+      void (async () => {
+        try {
+          const settings = await extraApi.deleteBackground(target === 'login' ? 'login' : 'app');
+          ctx.onSaved(settings);
+          ctx.toast('背景图已移除');
+          rerender(settings);
+        } catch (error) {
+          ctx.toast(error instanceof Error ? error.message : '移除失败', 'error');
+        }
+      })();
+    });
+  });
+
+  const overlayInput = container.querySelector<HTMLInputElement>('#set-bg-overlay');
+  const overlayLabel = container.querySelector<HTMLElement>('[data-overlay-value]');
+  overlayInput?.addEventListener('input', () => {
+    const value = Number(overlayInput.value);
+    if (overlayLabel) overlayLabel.textContent = `${value}%`;
+    document.documentElement.style.setProperty('--bg-overlay-alpha', (value / 100).toFixed(2));
+  });
+
+  saveButton?.addEventListener('click', () => {
+    const patch: Record<string, unknown> = { webdav: {}, backgrounds: {} };
+    container.querySelectorAll<HTMLElement>('[data-set]').forEach((element) => {
+      const key = element.dataset.set;
+      if (!key) return;
+      let value: unknown;
+
+      if (element instanceof HTMLInputElement) {
+        if (element.type === 'checkbox') {
+          value = element.checked;
+        } else if (element.type === 'number' || element.type === 'range') {
+          // 空值代表「不改」，避免把没填的输入框当成 0 提交
+          if (element.value.trim() === '') return;
+          value = Number(element.value);
+        } else {
+          value = element.value;
+        }
+        if (element.type === 'password' && element.value === '') return;
+      } else if (element instanceof HTMLSelectElement) {
+        value = element.dataset.numeric === 'true' ? Number(element.value) : element.value;
+      } else {
+        return;
+      }
+
+      if (key.startsWith('webdav.')) {
+        (patch.webdav as Record<string, unknown>)[key.slice('webdav.'.length)] = value;
+      } else if (key.startsWith('backgrounds.')) {
+        (patch.backgrounds as Record<string, unknown>)[key.slice('backgrounds.'.length)] = value;
+      } else {
+        patch[key] = value;
+      }
+    });
+
+    saveButton.disabled = true;
+    saveButton.textContent = '保存中…';
+    void (async () => {
+      try {
+        const settings = await extraApi.saveSettings(patch);
+        ctx.onSaved(settings);
+        ctx.toast('设置已保存');
+      } catch (error) {
+        ctx.toast(error instanceof Error ? error.message : '保存失败', 'error');
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = '保存设置';
+      }
+    })();
+  });
+}

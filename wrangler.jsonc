@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pianke",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/s/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "notes-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Cron Trigger：每小时触发一次，是否真正执行 WebDAV 备份由设置里的「频率（小时）」决定
+  "triggers": {
+    "crons": ["0 * * * *"]
+  }
+
+  // 附件存储：默认降级存 D1（单文件 ≤ 2MB，够存压缩后的照片）。
+  // 想支持视频 / 大文件，先 `wrangler r2 bucket create notes-media`，再在下面加一个逗号，
+  // 然后追加：  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "notes-media" }]
+  // 详见 README「启用视频 / 大文件（R2）」。
+}
+
