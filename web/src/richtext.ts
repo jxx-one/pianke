@@ -57,7 +57,7 @@ const ALLOWED: Record<string, string[]> = {
   IMG: [],
   VIDEO: [],
   AUDIO: [],
-  A: ['href', 'target', 'rel', 'class'],
+  A: ['href', 'target', 'rel', 'class', 'download'],
 };
 
 export function escapeHtml(text: string): string {
@@ -239,7 +239,19 @@ export function fileKind(mime: string): FileKind {
   return 'file';
 }
 
-export function buildEmbedHtml(attachment: { url: string; mime: string; name: string }): string {
+function formatFileSize(bytes: number | undefined): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) return ` · ${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return ` · ${Math.round(bytes / 1024)} KB`;
+  return ` · ${bytes} B`;
+}
+
+export function buildEmbedHtml(attachment: {
+  url: string;
+  mime: string;
+  name: string;
+  size?: number;
+}): string {
   const kind = fileKind(attachment.mime);
   const name = escapeHtml(attachment.name);
   if (kind === 'image') {
@@ -251,7 +263,8 @@ export function buildEmbedHtml(attachment: { url: string; mime: string; name: st
   if (kind === 'audio') {
     return `<audio src="${attachment.url}" controls preload="metadata"></audio>`;
   }
-  return `<a class="file-chip" href="${attachment.url}" target="_blank" rel="noopener">${name}</a>`;
+  // 其它任意文件（exe / 压缩包 / 私有格式…）都以文件卡片展示，点击即下载
+  return `<a class="file-chip" href="${attachment.url}" target="_blank" rel="noopener" download>${name}${formatFileSize(attachment.size)}</a>`;
 }
 
 /**
@@ -287,3 +300,4 @@ export async function compressImage(file: File): Promise<File> {
     return file;
   }
 }
+

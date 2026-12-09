@@ -23,19 +23,32 @@ export interface AttachmentMeta {
 export const R2_MAX_BYTES = 100 * 1024 * 1024;
 export const D1_MAX_BYTES = 2 * 1024 * 1024;
 
-/** 允许上传的 MIME：刻意排除 svg / html / js / xml，避免同源 XSS */
-const MIME_PATTERNS: RegExp[] = [
-  /^image\/(png|jpeg|webp|gif|avif|bmp)$/,
-  /^video\/(mp4|webm|quicktime|x-matroska|3gpp)$/,
-  /^audio\/[a-z0-9.+-]+$/,
-  /^application\/(pdf|zip|json|rtf|msword|octet-stream|x-zip-compressed)$/,
-  /^application\/vnd\.(openxmlformats-officedocument|ms-excel|ms-powerpoint)\.[a-z0-9.+-]+$/,
-  /^text\/(plain|markdown|csv)$/,
+/**
+ * 只拦截「能在本站执行或渲染」的类型，其余一律放行：
+ * exe、dmg、zip、7z、apk、psd、fcpxml、以及各种私有格式（MIME 未知 → octet-stream）都能存。
+ *
+ * 安全性由另外两层保证：
+ * 1. 所有非媒体类型强制 `Content-Disposition: attachment`（浏览器只会下载，不会打开执行）
+ * 2. 响应带 `X-Content-Type-Options: nosniff`，不会按内容嗅探成 HTML
+ */
+const BLOCKED_MIME_PATTERNS: RegExp[] = [
+  /^text\/html$/,
+  /^application\/xhtml(\+xml)?$/,
+  /^image\/svg\+xml$/,
+  /^application\/(x-)?javascript$/,
+  /^text\/javascript$/,
+  /^(application|text)\/xml$/,
+  /^application\/x-shockwave-flash$/,
+  /^application\/x-httpd-php$/,
 ];
 
+export function isBlockedMime(mime: string): boolean {
+  const normalized = normalizeMime(mime);
+  return BLOCKED_MIME_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
 export function isAllowedMime(mime: string): boolean {
-  const normalized = mime.split(';')[0]?.trim().toLowerCase() ?? '';
-  return MIME_PATTERNS.some((pattern) => pattern.test(normalized));
+  return !isBlockedMime(mime);
 }
 
 export function normalizeMime(mime: string | null | undefined): string {

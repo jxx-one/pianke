@@ -557,7 +557,13 @@ api.post('/attachments', async (c) => {
   const size = Number(c.req.header('Content-Length') ?? '');
 
   if (!isAllowedMime(mime)) {
-    return c.json({ error: 'unsupported_type', message: `不支持的文件类型：${mime}` }, 415);
+    return c.json(
+      {
+        error: 'unsupported_type',
+        message: `出于安全考虑，不能直接上传会被浏览器执行/渲染的类型（${mime}）。请压缩成 .zip 后再上传。`,
+      },
+      415,
+    );
   }
   if (!Number.isFinite(size) || size <= 0) {
     return c.json({ error: 'invalid_size', message: '无法确定文件大小' }, 411);
