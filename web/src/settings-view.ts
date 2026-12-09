@@ -22,11 +22,31 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function formatTime(timestamp: number): string {
-  if (!timestamp) return '从未备份';
+function formatDateTime(timestamp: number): string {
+  if (!timestamp) return '—';
   const date = new Date(timestamp);
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 定时任务状态：心跳 + 下次预计，心跳过旧就提示去检查 Cron */
+function cronStatusText(webdav: AppSettings['webdav']): string {
+  if (!webdav.enabled || !webdav.url) return '定时备份未启用。';
+  const now = Date.now();
+  const heartbeat = webdav.lastCronAt;
+  const stale = heartbeat === 0 || now - heartbeat > 45 * 60_000;
+  const dueAt = webdav.lastRunAt > 0 ? webdav.lastRunAt + webdav.intervalHours * 3_600_000 - 5 * 60_000 : now;
+  const nextText = dueAt <= now ? '下一轮 tick 就会执行' : formatDateTime(dueAt);
+  const heartbeatText = heartbeat === 0 ? '从未收到' : formatDateTime(heartbeat);
+
+  if (stale) {
+    return `定时任务心跳：${heartbeatText} —— 超过 45 分钟没跳动，请在 Cloudflare → Workers → pianke → Settings → Trigger Events 确认 Cron 已注册（应为 */15 * * * *）。`;
+  }
+  return `定时任务心跳：${heartbeatText} · 下次预计：${nextText}`;
+}
+
+function formatTime(timestamp: number): string {
+  return timestamp ? formatDateTime(timestamp) : '从未备份';
 }
 
 const FONT_SIZES = [14, 15, 16, 17, 18, 20];
@@ -199,6 +219,7 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
             <button class="btn btn-ghost" data-backup>立即备份</button>
             <span class="hint" data-backup-status>上次：${formatTime(s.webdav.lastRunAt)}${s.webdav.lastStatus ? ` · ${escapeHtml(s.webdav.lastStatus)}` : ''}</span>
           </div>
+          <p class="hint" data-cron-status style="margin:var(--space-2) 0 0">${escapeHtml(cronStatusText(s.webdav))}</p>
         </section>
 
         <section class="card">
@@ -414,3 +435,4 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
     })();
   });
 }
+

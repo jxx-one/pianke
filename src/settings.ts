@@ -16,6 +16,8 @@ export interface WebDavSettings {
   retention: number;
   passwordSet: boolean;
   lastRunAt: number;
+  /** 定时任务最近一次心跳（用来判断 Cron 是否真的在跑） */
+  lastCronAt: number;
   lastStatus: string;
 }
 
@@ -72,6 +74,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     retention: 14,
     passwordSet: false,
     lastRunAt: 0,
+    lastCronAt: 0,
     lastStatus: '',
   },
 };
@@ -121,6 +124,7 @@ function normalize(raw: unknown): AppSettings {
       retention: clamp(webdavInput.retention, 1, 500, DEFAULT_SETTINGS.webdav.retention),
       passwordSet: webdavInput.passwordSet === true,
       lastRunAt: clamp(webdavInput.lastRunAt, 0, Number.MAX_SAFE_INTEGER, 0),
+      lastCronAt: clamp(webdavInput.lastCronAt, 0, Number.MAX_SAFE_INTEGER, 0),
       lastStatus: (typeof webdavInput.lastStatus === 'string' ? webdavInput.lastStatus : '').slice(0, 300),
     },
   };
@@ -190,12 +194,19 @@ export async function webdavPassword(env: Env): Promise<string> {
   return (await openSealed(env.SESSION_SECRET, sealed)) ?? '';
 }
 
+export async function markCronHeartbeat(env: Env): Promise<void> {
+  const settings = await loadSettings(env);
+  settings.webdav.lastCronAt = Date.now();
+  await setSetting(env.DB, SETTINGS_KEY, JSON.stringify(settings));
+}
+
 export async function markBackupRun(env: Env, status: string): Promise<void> {
   const settings = await loadSettings(env);
   settings.webdav.lastRunAt = Date.now();
   settings.webdav.lastStatus = status.slice(0, 300);
   await setSetting(env.DB, SETTINGS_KEY, JSON.stringify(settings));
 }
+
 
 
 

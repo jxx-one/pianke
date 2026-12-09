@@ -1,6 +1,6 @@
 import type { Env } from './types';
 import { exportAllNotes } from './db';
-import { loadSettings, markBackupRun, webdavPassword, type WebDavSettings } from './settings';
+import { loadSettings, markBackupRun, markCronHeartbeat, webdavPassword, type WebDavSettings } from './settings';
 
 /** WebDAV 备份：手动触发 + Cron 定时（wrangler.jsonc 里每小时 tick，按设置的小时间隔执行） */
 
@@ -90,6 +90,9 @@ async function pruneRemote(env: Env, dav: WebDavSettings, password: string): Pro
   return removed;
 }
 
+/** 允许提前执行的宽限，抵消 cron tick 与到期点错位 */
+const DUE_GRACE_MS = 5 * 60_000;
+
 export async function runBackup(env: Env, options: { force?: boolean } = {}): Promise<BackupResult> {
   const settings = await loadSettings(env);
   const dav = settings.webdav;
@@ -97,8 +100,11 @@ export async function runBackup(env: Env, options: { force?: boolean } = {}): Pr
   if (!dav.url) return { ok: false, message: '未配置 WebDAV 地址' };
   if (!dav.enabled && !options.force) return { ok: false, message: 'WebDAV 备份未启用' };
 
-  if (!options.force && dav.lastRunAt > 0 && Date.now() - dav.lastRunAt < dav.intervalHours * 3_600_000) {
-    return { ok: true, message: '未到备份时间', skipped: true };
+  // Cron 每 15 分钟 tick 一次；允许比「到期点」提前 5 分钟执行，
+  // 否则像 16:31 手动备份 + 1 小时间隔，会一路错过 17:00/17:15，拖到 18:00 才跑。
+  if (!options.force && dav.lastRunAt > 0) {
+    const dueAt = dav.lastRunAt + dav.intervalHours * 3_600_000 - DUE_GRACE_MS;
+    if (Date.now() < dueAt) return { ok: true, message: '未到备份时间', skipped: true };
   }
 
   const password = await webdavPassword(env);
@@ -143,8 +149,12 @@ export async function runBackup(env: Env, options: { force?: boolean } = {}): Pr
 
 /** Cron 入口：每小时触发一次，是否真正备份由 intervalHours 决定 */
 export async function handleScheduled(env: Env): Promise<void> {
+  // 先记心跳：设置页据此判断 Cloudflare 侧的 Cron 是否真的在触发
+  await markCronHeartbeat(env);
+
   const settings = await loadSettings(env);
   if (!settings.webdav.enabled || !settings.webdav.url) return;
   const result = await runBackup(env);
   console.log('[backup]', result.message);
 }
+

@@ -211,6 +211,7 @@ export interface WebDavSettings {
   retention: number;
   passwordSet: boolean;
   lastRunAt: number;
+  lastCronAt: number;
   lastStatus: string;
 }
 
@@ -376,6 +377,7 @@ export const extraApi = {
     return `/api/public/background/${target}?v=${version}`;
   },
 };
+
 
 
 

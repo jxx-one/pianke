@@ -22,12 +22,13 @@
     }
   ],
 
-  // Cron Trigger：每小时触发一次，是否真正执行 WebDAV 备份由设置里的「频率（小时）」决定
+  // Cron Trigger：每 15 分钟 tick 一次，是否真正执行 WebDAV 备份由设置里的「频率（小时）」决定
   "triggers": {
-    "crons": ["0 * * * *"]
+    "crons": ["*/15 * * * *"]
   }
   // R2 绑定由 CI 注入：仓库 Settings → Variables 里设置 R2_BUCKET_NAME 后，
   // scripts/enable-r2.mjs 会把下面这行标记替换成真正的 r2_buckets；不设则保持注释、附件走 D1。
   // __R2_BINDING__
 }
+
 

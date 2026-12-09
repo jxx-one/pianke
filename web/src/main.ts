@@ -1692,6 +1692,7 @@ const FALLBACK_SETTINGS: AppSettings = {
     retention: 14,
     passwordSet: false,
     lastRunAt: 0,
+    lastCronAt: 0,
     lastStatus: '',
   },
 };
@@ -2428,6 +2429,7 @@ async function exportNoteMarkdown(noteId: string): Promise<void> {
     handleError(error);
   }
 }
+
 
 
 
