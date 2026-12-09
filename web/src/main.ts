@@ -13,6 +13,8 @@ import {
 } from './api';
 import { icon } from './icons';
 import { EMOJI_GROUPS, loadRecentEmoji, pushRecentEmoji } from './emojis';
+import { PALETTE, colorStyleAttribute, colorVars, isHexColor } from './colors';
+import { downloadText, noteToMarkdown, safeFileName } from './markdown-export';
 import {
   buildEmbedHtml,
   compressImage,
@@ -671,7 +673,11 @@ function renderNoteItem(note: NoteSummary): string {
   const title = note.title.trim() || '无标题便笺';
   const excerpt = note.excerpt.trim();
   const active = note.id === state.activeId;
-  return `<button class="note-item${active ? ' is-active' : ''}" data-id="${note.id}" data-color="${note.color}" role="listitem" aria-current="${active}">
+  const custom = isHexColor(note.color);
+  const colorAttrs = custom
+    ? colorStyleAttribute(note.color).replace(' style="', ' style="')
+    : ` data-color="${note.color}"`;
+  return `<button class="note-item${active ? ' is-active' : ''}" data-id="${note.id}"${colorAttrs} role="listitem" aria-current="${active}">
     <span class="note-item-title">${note.pinned ? icon.pin : ''}<span>${highlightText(title, state.query)}</span></span>
     ${excerpt ? `<span class="note-item-excerpt">${highlightText(excerpt, state.query)}</span>` : ''}
     <span class="note-item-meta">${formatTime(note.updatedAt)}</span>
@@ -757,7 +763,7 @@ async function openNote(id: string): Promise<void> {
 function renderWorkspace(note: Note): void {
   const workspace = q<HTMLElement>('.workspace');
   if (workspace) {
-    workspace.dataset.color = note.color;
+    paintNoteColor(workspace, note.color);
     workspace.dataset.empty = 'false';
   }
   const scroll = q<HTMLElement>('.note-scroll');
@@ -779,7 +785,7 @@ function showEmptyWorkspace(): void {
   state.activeId = null;
   const workspace = q<HTMLElement>('.workspace');
   if (workspace) {
-    workspace.dataset.color = 'gray';
+    paintNoteColor(workspace, 'gray');
     workspace.dataset.empty = 'true';
   }
   const scroll = q<HTMLElement>('.note-scroll');
@@ -809,7 +815,7 @@ async function applyColor(color: string): Promise<void> {
     const updated = await api.updateNote(state.note.id, { color });
     state.note = updated;
     const workspace = q<HTMLElement>('.workspace');
-    if (workspace) workspace.dataset.color = color;
+    if (workspace) paintNoteColor(workspace, color);
     renderNoteList();
   } catch (error) {
     handleError(error);
@@ -1140,32 +1146,23 @@ function openNoteMenu(anchor: HTMLElement): void {
     toast('先打开或新建一篇便笺');
     return;
   }
-  const swatches = COLORS.map(
-    (color) =>
-      `<button class="color-swatch${color.name === note.color ? ' is-active' : ''}" data-menu-color="${color.name}" data-color="${color.name}" aria-label="${color.label}" title="${color.label}"></button>`,
-  ).join('');
-
   openPopover(
     anchor,
     `<button class="menu-item" data-menu="pin">${icon.pin}${note.pinned ? '取消置顶' : '置顶便笺'}</button>
      <div class="menu-sep"></div>
-     <div class="menu-label">便笺颜色</div>
-     <div class="color-row">${swatches}</div>
+     ${colorPickerHtml(note.color)}
      <div class="menu-sep"></div>
      <button class="menu-item" data-menu="share">${icon.file}分享这篇便笺</button>
      <button class="menu-item" data-menu="history">${icon.archive}版本历史</button>
+     <button class="menu-item" data-menu="export-markdown">${icon.download}导出 Markdown</button>
      <div class="menu-sep"></div>
      <button class="menu-item" data-menu="archive">${icon.archive}${note.archived ? '移出归档' : '归档便笺'}</button>
      <button class="menu-item danger" data-menu="delete">${icon.trash}删除便笺</button>`,
     (popover) => {
+      bindColorPicker(popover, (color) => void applyColor(color));
+
       popover.addEventListener('click', (event) => {
         const target = event.target as HTMLElement;
-        const color = target.closest<HTMLElement>('[data-menu-color]')?.dataset.menuColor;
-        if (color) {
-          closePopover();
-          void applyColor(color);
-          return;
-        }
         const action = target.closest<HTMLElement>('[data-menu]')?.dataset.menu;
         if (!action) return;
         closePopover();
@@ -1174,6 +1171,7 @@ function openNoteMenu(anchor: HTMLElement): void {
         else if (action === 'delete') confirmDelete();
         else if (action === 'history') void openVersionDialog();
         else if (action === 'share') void openShareDialog();
+        else if (action === 'export-markdown') void exportNoteMarkdown(note.id);
       });
     },
   );
@@ -1389,10 +1387,6 @@ function openNoteContextMenu(x: number, y: number, noteId: string): void {
   const pinned = note?.pinned ?? summary.pinned;
   const archived = note?.archived ?? summary.archived;
   const color = note?.color ?? summary.color;
-  const swatches = COLORS.map(
-    (entry) =>
-      `<button class="color-swatch${entry.name === color ? ' is-active' : ''}" data-menu-color="${entry.name}" data-color="${entry.name}" aria-label="${entry.label}" title="${entry.label}"></button>`,
-  ).join('');
 
   openPopoverAt(
     x,
@@ -1401,8 +1395,7 @@ function openNoteContextMenu(x: number, y: number, noteId: string): void {
      <button class="menu-item" data-menu="rename">${icon.pencil}重命名标题</button>
      <button class="menu-item" data-menu="pin">${icon.pin}${pinned ? '取消置顶' : '置顶便笺'}</button>
      <div class="menu-sep"></div>
-     <div class="menu-label">便笺颜色</div>
-     <div class="color-row">${swatches}</div>
+     ${colorPickerHtml(color)}
      <div class="menu-sep"></div>
      <button class="menu-item" data-menu="share">${icon.file}分享这篇便笺</button>
      <button class="menu-item" data-menu="history">${icon.archive}版本历史</button>
@@ -1410,18 +1403,15 @@ function openNoteContextMenu(x: number, y: number, noteId: string): void {
      <button class="menu-item" data-menu="copy-text">${icon.copy}复制正文</button>
      <button class="menu-item" data-menu="copy-title">${icon.copy}复制标题</button>
      <button class="menu-item" data-menu="export-note">${icon.download}导出这篇（JSON）</button>
+     <button class="menu-item" data-menu="export-markdown">${icon.download}导出 Markdown</button>
      <div class="menu-sep"></div>
      <button class="menu-item" data-menu="archive">${icon.archive}${archived ? '移出归档' : '归档便笺'}</button>
      <button class="menu-item danger" data-menu="delete">${icon.trash}删除便笺</button>`,
     (popover) => {
+      bindColorPicker(popover, (nextColor) => void withNote(noteId, () => applyColor(nextColor)));
+
       popover.addEventListener('click', (event) => {
         const target = event.target as HTMLElement;
-        const colorName = target.closest<HTMLElement>('[data-menu-color]')?.dataset.menuColor;
-        if (colorName) {
-          closePopover();
-          void withNote(noteId, () => applyColor(colorName));
-          return;
-        }
         const action = target.closest<HTMLElement>('[data-menu]')?.dataset.menu;
         if (!action) return;
         closePopover();
@@ -1463,6 +1453,9 @@ async function runNoteMenuAction(action: string, noteId: string): Promise<void> 
     case 'export-note':
       await exportSingleNote(noteId);
       break;
+    case 'export-markdown':
+      await exportNoteMarkdown(noteId);
+      break;
     default:
       break;
   }
@@ -1478,9 +1471,26 @@ async function withNote(noteId: string, action: () => void | Promise<void>): Pro
   }
 }
 
+function firstTextLine(text: string): string {
+  return (
+    (text || '')
+      .split('\n')
+      .map((line) => line.trim())
+      .find(Boolean)
+      ?.slice(0, 120) ?? ''
+  );
+}
+
 async function resolveNote(noteId: string): Promise<Note> {
-  if (state.note?.id === noteId) return state.note;
-  return api.getNote(noteId);
+  const note = state.note?.id === noteId ? state.note : await api.getNote(noteId);
+  // 正在编辑的那篇：以编辑器里的实时内容为准，避免刚输入就导出/复制拿到旧内容
+  if (state.note?.id === noteId && editorEl) {
+    const content = isEmptyContent(editorEl.innerHTML) ? '' : sanitizeHtml(editorEl.innerHTML);
+    const liveText = (editorEl as HTMLElement & { innerText?: string }).innerText ?? editorEl.textContent ?? '';
+    const title = note.titleMode === 'custom' ? note.title : firstTextLine(liveText) || note.title;
+    return { ...note, content, title };
+  }
+  return note;
 }
 
 async function copyToClipboard(text: string, successMessage: string): Promise<void> {
@@ -2336,4 +2346,81 @@ function onTablePointerUp(): void {
   syncEditorState();
   scheduleSave();
 }
+
+
+
+/** 预设色名 → CSS 变量组；自定义 #rrggbb → 内联变量（纸色/墨色/色条按亮度算） */
+function paintNoteColor(element: HTMLElement, color: string): void {
+  const vars = colorVars(color);
+  if (vars) {
+    element.removeAttribute('data-color');
+    element.style.setProperty('--paper', vars.paper);
+    element.style.setProperty('--paper-ink', vars.ink);
+    element.style.setProperty('--paper-accent', vars.accent);
+    return;
+  }
+  element.style.removeProperty('--paper');
+  element.style.removeProperty('--paper-ink');
+  element.style.removeProperty('--paper-accent');
+  element.setAttribute('data-color', color);
+}
+
+/** 颜色选择区：6 个预设 + 12 个常用色 + 系统色盘 */
+function colorPickerHtml(current: string): string {
+  const custom = isHexColor(current);
+  const presets = COLORS.map(
+    (entry) =>
+      `<button class="color-swatch${!custom && entry.name === current ? ' is-active' : ''}" data-color-pick="${entry.name}" data-color="${entry.name}" aria-label="${entry.label}" title="${entry.label}"></button>`,
+  ).join('');
+  const palette = PALETTE.map(
+    (hex) =>
+      `<button class="color-swatch${current === hex ? ' is-active' : ''}" data-color-pick="${hex}" style="--paper: ${hex}" aria-label="${hex}" title="${hex}"></button>`,
+  ).join('');
+  const seeded = custom ? current : '#ffd666';
+
+  return `<div class="menu-label">便笺颜色</div>
+    <div class="color-row">${presets}</div>
+    <div class="color-row color-row--palette">${palette}</div>
+    <label class="color-picker-row">
+      <input type="color" class="color-input" data-color-input value="${seeded}" aria-label="自定义颜色" />
+      <span>色盘 · 自定义</span>
+    </label>`;
+}
+
+function bindColorPicker(
+  scope: HTMLElement,
+  onPick: (color: string) => void,
+  onPreview?: (color: string) => void,
+): void {
+  scope.querySelectorAll<HTMLElement>('[data-color-pick]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const color = button.dataset.colorPick;
+      if (!color) return;
+      closePopover();
+      onPick(color);
+    });
+  });
+
+  const input = scope.querySelector<HTMLInputElement>('[data-color-input]');
+  input?.addEventListener('input', () => onPreview?.(input.value));
+  input?.addEventListener('change', () => {
+    const value = input.value;
+    closePopover();
+    onPick(value);
+  });
+}
+
+/* --------------------------- 导出 Markdown --------------------------- */
+
+async function exportNoteMarkdown(noteId: string): Promise<void> {
+  try {
+    const note = await resolveNote(noteId);
+    downloadText(`${safeFileName(note.title, 'note')}.md`, noteToMarkdown(note));
+    toast('已导出 Markdown');
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+
 

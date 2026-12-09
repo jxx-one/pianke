@@ -1,5 +1,6 @@
 import { extraApi, type AppSettings } from './api';
 import { icon } from './icons';
+import { downloadText, noteToMarkdown } from './markdown-export';
 
 /** 设置页：站点 / 编辑器 / 同步 / 版本历史 / 分享 / WebDAV 备份 / 数据 / 账号 */
 
@@ -193,6 +194,7 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
           <h2 class="card-title">数据</h2>
           <div class="row">
             <button class="btn btn-ghost" data-export>${icon.download}导出 JSON</button>
+            <button class="btn btn-ghost" data-export-md>${icon.download}导出 Markdown</button>
             <label class="btn btn-ghost file-btn">导入 JSON<input type="file" accept="application/json,.json" data-import hidden /></label>
             <label class="switch-row" style="margin:0">
               <input type="checkbox" data-import-replace />
@@ -227,6 +229,29 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
   container.querySelector<HTMLElement>('[data-logout]')?.addEventListener('click', () => ctx.onLogout());
   container.querySelector<HTMLElement>('[data-export]')?.addEventListener('click', () => {
     window.location.assign('/api/export');
+  });
+
+  // 全部便笺导出成一份 Markdown
+  container.querySelector<HTMLElement>('[data-export-md]')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const response = await fetch('/api/export', { credentials: 'same-origin' });
+        if (!response.ok) throw new Error('导出失败：HTTP ' + response.status);
+        const payload = (await response.json()) as { notes?: Array<{ title: string; content: string }> };
+        const notes = payload.notes ?? [];
+        if (notes.length === 0) {
+          ctx.toast('还没有便笺可导出');
+          return;
+        }
+        const stamp = new Date().toISOString().slice(0, 10);
+        const blocks = notes.map((note) => noteToMarkdown(note).trim());
+        const text = ['# 片刻便笺导出（' + stamp + '）', '共 ' + notes.length + ' 篇', '---', blocks.join('\n\n---\n\n')].join('\n\n') + '\n';
+        downloadText('pianke-notes-' + stamp + '.md', text);
+        ctx.toast('已导出 ' + notes.length + ' 篇 Markdown');
+      } catch (error) {
+        ctx.toast(error instanceof Error ? error.message : '导出失败', 'error');
+      }
+    })();
   });
 
   container.querySelector<HTMLElement>('[data-prune]')?.addEventListener('click', () => {

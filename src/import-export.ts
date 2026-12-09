@@ -49,7 +49,10 @@ export async function importNotes(
       skipped += 1;
       continue;
     }
-    const color = typeof item.color === 'string' && COLORS.includes(item.color) ? item.color : 'gray';
+    const color =
+    typeof item.color === 'string' && (COLORS.includes(item.color) || /^#[0-9a-fA-F]{6}$/.test(item.color))
+      ? item.color.toLowerCase()
+      : 'gray';
     await createNote(env.DB, {
       content,
       title: typeof item.title === 'string' && item.title ? item.title : deriveTitle(content),
@@ -63,4 +66,5 @@ export async function importNotes(
 
   return { imported, skipped };
 }
+
 

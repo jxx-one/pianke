@@ -2,6 +2,7 @@ import './style.css';
 import { icon } from './icons';
 import { sanitizeHtml } from './richtext';
 import { initTheme } from './theme';
+import { colorStyleAttribute, isHexColor } from './colors';
 
 /** 公开分享页：只读渲染便笺，可选口令，失效/过期有明确提示 */
 
@@ -100,7 +101,7 @@ function renderNote(siteName: string, note: ShareNote): void {
   const body = stripDuplicateTitle(sanitizeHtml(note.content), note.title);
   root.innerHTML = shell(
     siteName,
-    `<article class="share-card" data-color="${escapeHtml(note.color || 'yellow')}">
+    `<article class="share-card" data-color="${escapeHtml(isHexColor(note.color) ? 'gray' : note.color || 'gray')}"${isHexColor(note.color) ? colorStyleAttribute(note.color) : ''}>
       <header class="share-head">
         <span class="share-label">分享的便笺</span>
         <time class="share-time">${formatTime(note.updatedAt)}</time>
@@ -209,4 +210,5 @@ async function boot(): Promise<void> {
 }
 
 void boot();
+
 

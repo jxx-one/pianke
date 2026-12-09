@@ -77,9 +77,14 @@ export function normalizeUsername(value: string): string {
 
 const USERNAME_PATTERN = /^[\p{L}\p{N}_.\-@]{2,32}$/u;
 
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** 颜色可以是 6 个预设色名，也可以是自定义 #rrggbb */
 function readColor(body: Record<string, unknown> | null): string | undefined {
   const value = body?.color;
-  return typeof value === 'string' && (NOTE_COLORS as readonly string[]).includes(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  if ((NOTE_COLORS as readonly string[]).includes(value)) return value;
+  return HEX_COLOR.test(value) ? value.toLowerCase() : undefined;
 }
 
 const PROTECTED_PREFIXES = ['/export', '/import', '/password', '/notes', '/attachments', '/settings', '/shares', '/backup'];
@@ -696,6 +701,7 @@ api.onError((err, c) => {
 });
 
 export { api };
+
 
 
 
