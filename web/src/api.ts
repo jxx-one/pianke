@@ -353,6 +353,10 @@ export const extraApi = {
     return data.removed;
   },
 
+  async selftestCron(): Promise<{ ok: boolean; webdav: WebDavSettings }> {
+    return request('/api/backup/selftest', { method: 'POST' });
+  },
+
   async runBackup(): Promise<{ ok: boolean; message: string; webdav: WebDavSettings }> {
     return request("/api/backup/run", { method: "POST" });
   },
@@ -377,6 +381,7 @@ export const extraApi = {
     return `/api/public/background/${target}?v=${version}`;
   },
 };
+
 
 
 

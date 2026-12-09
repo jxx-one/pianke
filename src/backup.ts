@@ -1,3 +1,21 @@
+/** 手动跟随重定向：fetch 自动跟随时会把 PUT 改成 GET，WebDAV 会因此死循环 */
+async function davFetch(url: string, init: RequestInit, maxHops = 3): Promise<Response> {
+  let current = url;
+  for (let hop = 0; hop <= maxHops; hop += 1) {
+    const response = await fetch(current, { ...init, redirect: 'manual' });
+    if (response.status < 300 || response.status >= 400) return response;
+
+    const location = response.headers.get('Location');
+    if (!location) {
+      throw new Error(`WebDAV 返回 ${response.status} 重定向但没有 Location，请检查地址`);
+    }
+    if (hop === maxHops) {
+      throw new Error(`WebDAV 重定向次数过多，最后一次跳到 ${location}（地址可能缺少结尾斜杠，或被反代/登录页接管）`);
+    }
+    current = new URL(location, current).toString();
+  }
+  throw new Error('WebDAV 重定向次数过多');
+}
 import type { Env } from './types';
 import { exportAllNotes } from './db';
 import { loadSettings, markBackupRun, markCronHeartbeat, webdavPassword, type WebDavSettings } from './settings';
@@ -44,7 +62,7 @@ async function propfindBackups(
   dav: WebDavSettings,
   password: string,
 ): Promise<Array<{ href: string; name: string }>> {
-  const response = await fetch(folderUrl(dav), {
+  const response = await davFetch(folderUrl(dav), {
     method: 'PROPFIND',
     headers: {
       Authorization: basicAuth(dav.username, password),
@@ -81,7 +99,7 @@ async function pruneRemote(env: Env, dav: WebDavSettings, password: string): Pro
   let removed = 0;
   for (const item of stale) {
     try {
-      const res = await fetch(item.href, { method: 'DELETE', headers: { Authorization: basicAuth(dav.username, password) } });
+      const res = await davFetch(item.href, { method: 'DELETE', headers: { Authorization: basicAuth(dav.username, password) } });
       if (res.ok || res.status === 404) removed += 1;
     } catch {
       /* 单条失败不影响整体 */
@@ -115,7 +133,7 @@ export async function runBackup(env: Env, options: { force?: boolean } = {}): Pr
 
   let uploadStatus = 0;
   try {
-    const response = await fetch(folderUrl(dav) + fileName, {
+    const response = await davFetch(folderUrl(dav) + fileName, {
       method: 'PUT',
       headers: {
         Authorization: basicAuth(dav.username, password),
@@ -157,4 +175,5 @@ export async function handleScheduled(env: Env): Promise<void> {
   const result = await runBackup(env);
   console.log('[backup]', result.message);
 }
+
 

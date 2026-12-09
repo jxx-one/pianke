@@ -217,6 +217,7 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
           </div>
           <div class="row">
             <button class="btn btn-ghost" data-backup>立即备份</button>
+            <button class="btn btn-ghost" data-cron-test title="模拟一次 Cron 触发，用来确认定时任务代码是否正常">测试定时任务</button>
             <span class="hint" data-backup-status>上次：${formatTime(s.webdav.lastRunAt)}${s.webdav.lastStatus ? ` · ${escapeHtml(s.webdav.lastStatus)}` : ''}</span>
           </div>
           <p class="hint" data-cron-status style="margin:var(--space-2) 0 0">${escapeHtml(cronStatusText(s.webdav))}</p>
@@ -312,6 +313,26 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
         ctx.toast(error instanceof Error ? error.message : '导入失败', 'error');
       } finally {
         input.value = '';
+      }
+    })();
+  });
+
+  // 测试定时任务：直接走一遍 scheduled 代码路径（不依赖 Cloudflare Cron）
+  container.querySelector<HTMLElement>('[data-cron-test]')?.addEventListener('click', (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    button.textContent = '测试中…';
+    void (async () => {
+      try {
+        const result = await extraApi.selftestCron();
+        const cronEl = container.querySelector<HTMLElement>('[data-cron-status]');
+        if (cronEl) cronEl.textContent = cronStatusText(result.webdav);
+        ctx.toast(result.webdav.lastCronAt ? '定时任务代码正常，心跳已更新' : '心跳未更新，请检查部署是否生效');
+      } catch (error) {
+        ctx.toast(error instanceof Error ? error.message : '测试失败', 'error');
+      } finally {
+        button.disabled = false;
+        button.textContent = '测试定时任务';
       }
     })();
   });
@@ -435,4 +456,6 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
     })();
   });
 }
+
+
 

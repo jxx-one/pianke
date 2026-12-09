@@ -29,7 +29,7 @@ import {
   removeBackground,
   saveBackground,
 } from './backgrounds';
-import { runBackup } from './backup';
+import { handleScheduled, runBackup } from './backup';
 import { exportPayload, importNotes } from './import-export';
 import type { Env } from './types';
 
@@ -695,6 +695,13 @@ api.post('/import', async (c) => {
 
 /* ---------------------------------- 备份 ---------------------------------- */
 
+api.post('/backup/selftest', async (c) => {
+  // 直接走一遍定时任务的代码路径（不依赖 Cloudflare Cron），用来区分「代码问题」和「Cron 没触发」
+  await handleScheduled(c.env);
+  const settings = await loadSettings(c.env);
+  return c.json({ ok: true, webdav: settings.webdav });
+});
+
 api.post('/backup/run', async (c) => {
   const result = await runBackup(c.env, { force: true });
   const settings = await loadSettings(c.env);
@@ -709,6 +716,7 @@ api.onError((err, c) => {
 });
 
 export { api };
+
 
 
 
