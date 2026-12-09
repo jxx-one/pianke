@@ -26,10 +26,8 @@
   "triggers": {
     "crons": ["0 * * * *"]
   }
-
-  // 附件存储：默认降级存 D1（单文件 ≤ 2MB，够存压缩后的照片）。
-  // 想支持视频 / 大文件，先 `wrangler r2 bucket create notes-media`，再在下面加一个逗号，
-  // 然后追加：  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "notes-media" }]
-  // 详见 README「启用视频 / 大文件（R2）」。
+  // R2 绑定由 CI 注入：仓库 Settings → Variables 里设置 R2_BUCKET_NAME 后，
+  // scripts/enable-r2.mjs 会把下面这行标记替换成真正的 r2_buckets；不设则保持注释、附件走 D1。
+  // __R2_BINDING__
 }
 

@@ -20,5 +20,6 @@ Thumbs.db
 !.vscode/extensions.json
 *.log
 
-
+# 模板文件要保留
 !.dev.vars.example
+

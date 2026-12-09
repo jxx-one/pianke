@@ -183,7 +183,7 @@ Dashboard → 头像 → **My Profile → API Tokens → Create Custom Token**�
 | Secret 名称 | 值 | 是否必填 |
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | 第 03 步创建的 Token | 必填 |
-| `CLOUDFLARE_ACCOUNT_ID` | Dashboard 右下角 Account ID，或 `npx wrangler whoami` | 必填 |
+| `CLOUDFLARE_ACCOUNT_ID` | 32 位十六进制，不带横线；Dashboard 右侧栏或 `npx wrangler whoami` | 必填 |
 | `D1_DATABASE_ID` | 第 02 步输出的 `database_id` | 必填 |
 | `SESSION_SECRET` | ≥ 32 位随机串（下方命令生成） | 必填 |
 
@@ -202,22 +202,43 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | D1 绑定 | `wrangler.jsonc` → `d1_databases` | `binding: DB` → `notes-db` | 内置 |
 | 静态资源 | `wrangler.jsonc` → `assets` | `directory: ./dist`，`run_worker_first: ["/api/*","/s/*"]` | 内置 |
 | Cron | `wrangler.jsonc` → `triggers.crons` | `0 * * * *`（每小时 tick，是否备份由设置决定） | 内置 |
-| R2 绑定 | `wrangler.jsonc` → `r2_buckets` | `binding: MEDIA` → 桶 `notes-media` | 可选 |
+| **R2 桶名** | GitHub → Variables | `R2_BUCKET_NAME`，例如 `notes-media` | 可选 |
 
-启用 R2（需要视频或 >2MB 附件时）：
+**启用 R2（推荐）：只配一个仓库变量，绑定与建桶都由 CI 完成**
+
+1. 仓库 → **Settings → Secrets and variables → Actions → Variables → New repository variable**
+   - Name：`R2_BUCKET_NAME`
+   - Value：`notes-media`（桶名，小写字母/数字/连字符，3–63 位）
+2. 给 API Token 补权限：Account · **Workers R2 Storage · Edit**（否则部署报 `Authentication error`）
+3. 重跑 workflow（`git push` 或 Actions → Run workflow）
+4. 验证：`curl -s https://pianke.<子域>.workers.dev/api/session` 里出现 `"mediaStorage":"r2"`
+
+CI 做的事：
+
+| 步骤 | 动作 |
+|---|---|
+| `Ensure R2 bucket exists` | `wrangler r2 bucket create $R2_BUCKET_NAME`（已存在则忽略错误） |
+| `Inject R2 binding` | `scripts/enable-r2.mjs` 把绑定写进 `wrangler.jsonc` 的**检出副本**，仓库里的配置不用手改 |
+
+> 想关闭 R2：把变量删掉或置空，重跑即可（附件回到 D1，单文件 ≤2MB）。
+> 已经上传到 R2 的老附件在关闭绑定后读不到，记录仍在。
+
+**手动绑定（不想用变量时）**：建桶后在 `wrangler.jsonc` 里手工加，注意 `triggers` 后要补逗号：
 
 ```bash
 npx wrangler r2 bucket create notes-media
 ```
 
 ```jsonc
-// wrangler.jsonc：给 triggers 后补逗号，再追加
-"r2_buckets": [
-  { "binding": "MEDIA", "bucket_name": "notes-media" }
-]
-```
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
 
-> 不绑 R2 也能用：附件落到 D1 的 `attachment_blobs`，单文件上限 2MB（压缩后的照片够用）。
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "notes-media" }
+  ]
+}
+```
 
 ### 06 首次部署
 
@@ -363,3 +384,4 @@ npx wrangler d1 execute notes-db --remote \
 ## 12 许可
 
 MIT
+

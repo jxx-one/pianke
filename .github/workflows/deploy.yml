@@ -19,11 +19,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # 三个敏感值全部来自 Settings → Secrets and variables → Actions
+      # 敏感值全部来自 Settings → Secrets and variables → Actions（Secrets）
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
       SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+      # 非敏感配置放 Variables：留空 = 不用 R2（附件降级存 D1）
+      R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
 
     steps:
       - name: Checkout
@@ -46,6 +48,16 @@ jobs:
 
       - name: Inject D1 database_id
         run: node scripts/inject-d1-id.mjs
+
+      - name: Ensure R2 bucket exists
+        if: vars.R2_BUCKET_NAME != ''
+        # 桶已存在会返回错误，这里忽略即可（幂等）
+        continue-on-error: true
+        run: npx wrangler r2 bucket create "$R2_BUCKET_NAME"
+
+      - name: Inject R2 binding
+        # 无论有没有设 R2_BUCKET_NAME 都跑：没设就把绑定位留成注释
+        run: node scripts/enable-r2.mjs
 
       - name: Apply D1 migrations
         uses: cloudflare/wrangler-action@v3
