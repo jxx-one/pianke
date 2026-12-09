@@ -57,7 +57,7 @@ const ALLOWED: Record<string, string[]> = {
   IMG: [],
   VIDEO: [],
   AUDIO: [],
-  A: ['href', 'target', 'rel', 'class', 'download'],
+  A: ['href', 'target', 'rel', 'class', 'download', 'title'],
 };
 
 export function escapeHtml(text: string): string {
@@ -264,7 +264,7 @@ export function buildEmbedHtml(attachment: {
     return `<audio src="${attachment.url}" controls preload="metadata"></audio>`;
   }
   // 其它任意文件（exe / 压缩包 / 私有格式…）都以文件卡片展示，点击即下载
-  return `<a class="file-chip" href="${attachment.url}" target="_blank" rel="noopener" download>${name}${formatFileSize(attachment.size)}</a>`;
+  return `<a class="file-chip" href="${attachment.url}" target="_blank" rel="noopener" download title="点击下载">${name}${formatFileSize(attachment.size)}</a>`;
 }
 
 /**
@@ -300,4 +300,5 @@ export async function compressImage(file: File): Promise<File> {
     return file;
   }
 }
+
 

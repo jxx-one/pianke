@@ -488,11 +488,43 @@ function bindEditorEvents(): void {
   editorEl.addEventListener('drop', onEditorDrop);
   editorEl.addEventListener('keyup', updateFormatState);
   editorEl.addEventListener('mouseup', updateFormatState);
+  // 编辑态里浏览器会吞掉链接点击，这里自己接管（附件卡片 → 下载，外链 → 新标签）
+  editorEl.addEventListener('click', onEditorLinkClick);
 
   const fileInput = q<HTMLInputElement>('[data-file-input]');
   fileInput?.addEventListener('change', () => {
     if (fileInput.files && fileInput.files.length > 0) void uploadFiles(Array.from(fileInput.files));
   });
+}
+
+/** 触发浏览器下载（同源 + download 属性，文件名由服务端 Content-Disposition 决定） */
+function downloadFromUrl(href: string): void {
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = '';
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function onEditorLinkClick(event: MouseEvent): void {
+  const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>('a[href]');
+  if (!anchor) return;
+
+  const href = anchor.getAttribute('href') ?? '';
+  if (!href) return;
+
+  // 编辑区里的普通点击一律不让浏览器处理（否则只会移动光标）
+  event.preventDefault();
+
+  if (href.startsWith('/api/attachments/')) {
+    downloadFromUrl(href);
+    const name = (anchor.textContent ?? '').split(' · ')[0]?.trim();
+    toast(name ? `开始下载：${name}` : '开始下载…');
+    return;
+  }
+  window.open(href, '_blank', 'noopener');
 }
 
 /* --------------------------------- 侧栏交互 -------------------------------- */

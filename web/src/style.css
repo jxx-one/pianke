@@ -2065,3 +2065,12 @@ input[type="range"] {
 .note-bar {
   background: color-mix(in srgb, var(--paper-accent, var(--paper)) 6%, transparent);
 }
+
+/* 编辑区里的链接/附件卡片：明确的可点击感 */
+.note-editor a {
+  cursor: pointer;
+}
+
+.note-editor a.file-chip:hover {
+  background: color-mix(in srgb, var(--paper-ink) 13%, transparent);
+}
