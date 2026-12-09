@@ -11,6 +11,7 @@ export const icon = {
   list: wrap(
     '<path d="M9 6.5h12M9 12h12M9 17.5h12" /><circle cx="4.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" /><circle cx="4.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />',
   ),
+  table: wrap('<rect x="3" y="4.5" width="18" height="15" rx="2" /><path d="M3 9.5h18M3 14.5h18M9.5 9.5v10M15 9.5v10" />'),
   alignLeft: wrap('<path d="M4 6h16M4 12h10M4 18h13" />'),
   alignCenter: wrap('<path d="M4 6h16M7 12h10M5.5 18h13" />'),
   alignRight: wrap('<path d="M4 6h16M10 12h10M7 18h13" />'),
@@ -49,3 +50,4 @@ export const icon = {
 } as const;
 
 export type IconName = keyof typeof icon;
+

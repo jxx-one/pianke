@@ -302,3 +302,70 @@ export async function compressImage(file: File): Promise<File> {
 }
 
 
+
+/* ------------------------------ 表格支持 ------------------------------ */
+
+export function escapeTableCell(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** 生成一个 rows × cols 的空表格（首行为表头） */
+export function buildTableHtml(rows: number, cols: number): string {
+  const r = Math.max(1, Math.min(rows, 30));
+  const c = Math.max(1, Math.min(cols, 12));
+  const head = `<tr>${Array.from({ length: c }, (_, i) => `<th>列 ${i + 1}</th>`).join('')}</tr>`;
+  const body = Array.from(
+    { length: Math.max(0, r - 1) },
+    () => `<tr>${Array.from({ length: c }, () => '<td><br></td>').join('')}</tr>`,
+  ).join('');
+  return `<table><tbody>${head}${body}</tbody></table>`;
+}
+
+/**
+ * 把 Markdown 表格文本转成 HTML 表格；不是表格就返回 null。
+ * 例：
+ *   | 姓名 | 年龄 |
+ *   | --- | --- |
+ *   | 张三 | 18 |
+ */
+export function markdownTableToHtml(text: string): string | null {
+  const lines = text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && line.includes('|'));
+
+  if (lines.length < 2) return null;
+
+  const isSeparator = (line: string): boolean => /^\|?[\s:-]*-[\s:|-]*$/.test(line) && /-/.test(line);
+  const splitRow = (line: string): string[] =>
+    line
+      .replace(/^\s*\|/, '')
+      .replace(/\|\s*$/, '')
+      .split('|')
+      .map((cell) => cell.trim());
+
+  const headRow = splitRow(lines[0] ?? '');
+  if (headRow.length < 2) return null;
+
+  // 必须带分隔行（|---|）才认，避免把普通含竖线的文本误判成表格
+  if (!isSeparator(lines[1] ?? '')) return null;
+
+  const rows = lines.slice(2).map(splitRow);
+  const cols = Math.max(headRow.length, ...rows.map((row) => row.length));
+
+  const head = `<tr>${Array.from({ length: cols }, (_, i) => `<th>${escapeTableCell(headRow[i] ?? '')}</th>`).join('')}</tr>`;
+  const body = rows
+    .map(
+      (row) =>
+        `<tr>${Array.from({ length: cols }, (_, i) => `<td>${escapeTableCell(row[i] ?? '')}</td>`).join('')}</tr>`,
+    )
+    .join('');
+
+  return `<table><tbody>${head}${body}</tbody></table>`;
+}
+

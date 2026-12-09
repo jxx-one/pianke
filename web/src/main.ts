@@ -18,8 +18,10 @@ import {
   compressImage,
   escapeHtml,
   execFormat,
+  buildTableHtml,
   insertBlock,
   isFormatActive,
+  markdownTableToHtml,
   isEmptyContent,
   sanitizeHtml,
 } from './richtext';
@@ -464,6 +466,7 @@ function noteWorkspaceHtml(): string {
           <button class="fmt-btn" data-cmd="justifyRight" aria-label="右对齐" title="右对齐">${icon.alignRight}</button>
           <span class="fmt-sep"></span>
           <button class="fmt-btn" data-emoji aria-label="插入表情" title="表情">${icon.smile}</button>
+          <button class="fmt-btn" data-table aria-label="表格" title="表格">${icon.table}</button>
           <button class="fmt-btn" data-pick="image" aria-label="插入图片" title="插入图片">${icon.image}</button>
           <button class="fmt-btn" data-pick="video" aria-label="插入视频" title="插入视频">${icon.video}</button>
           <button class="fmt-btn" data-pick="file" aria-label="插入文件" title="插入文件">${icon.file}</button>
@@ -539,6 +542,7 @@ function onShellClick(event: MouseEvent): void {
   const cmdEl = target.closest<HTMLElement>('[data-cmd]');
   const pickEl = target.closest<HTMLElement>('[data-pick]');
   const emojiEl = target.closest<HTMLElement>('[data-emoji]');
+  const tableEl = target.closest<HTMLElement>('[data-table]');
 
   if (cmdEl?.dataset.cmd) {
     handleFormatCommand(cmdEl.dataset.cmd);
@@ -550,6 +554,10 @@ function onShellClick(event: MouseEvent): void {
   }
   if (emojiEl) {
     openEmojiPicker(emojiEl);
+    return;
+  }
+  if (tableEl) {
+    openTableMenu(tableEl);
     return;
   }
   if (viewEl?.dataset.view) {
@@ -960,7 +968,14 @@ function onEditorPaste(event: ClipboardEvent): void {
   const text = data.getData('text/plain');
   if (text) {
     event.preventDefault();
-    document.execCommand('insertText', false, text);
+    const tableHtml = markdownTableToHtml(text);
+    if (tableHtml) {
+      insertBlock(tableHtml);
+      focusFirstTableCell();
+      toast('已识别为 Markdown 表格并转换');
+    } else {
+      document.execCommand('insertText', false, text);
+    }
     syncEditorState();
     scheduleSave();
   }
@@ -1954,4 +1969,242 @@ function onGlobalKeydown(event: KeyboardEvent): void {
 
 
 
+
+
+
+/* --------------------------------- 表格 --------------------------------- */
+
+function currentTableElement(): HTMLTableElement | null {
+  const selection = window.getSelection();
+  const node = selection?.anchorNode ?? null;
+  const element = node instanceof Element ? node : (node?.parentElement ?? null);
+  return (element?.closest('table') as HTMLTableElement | null) ?? null;
+}
+
+interface TableContext {
+  table: HTMLTableElement;
+  row: HTMLTableRowElement;
+  cell: HTMLTableCellElement;
+}
+
+function currentTableContext(): TableContext | null {
+  const table = currentTableElement();
+  if (!table) return null;
+  const selection = window.getSelection();
+  const node = selection?.anchorNode ?? null;
+  const element = node instanceof Element ? node : (node?.parentElement ?? null);
+  const cell = element?.closest('td,th') as HTMLTableCellElement | null;
+  if (!cell) return null;
+  const row = cell.parentElement as HTMLTableRowElement | null;
+  if (!row) return null;
+  return { table, row, cell };
+}
+
+function focusFirstTableCell(): void {
+  const tables = editorEl?.querySelectorAll('table');
+  const table = tables && tables.length > 0 ? tables[tables.length - 1] : null;
+  const cell = table?.querySelector<HTMLElement>('th, td');
+  if (!cell) return;
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  editorEl?.focus();
+}
+
+function insertTable(rows: number, cols: number): void {
+  if (!editorEl) return;
+  editorEl.focus();
+  insertBlock(buildTableHtml(rows, cols));
+  focusFirstTableCell();
+  syncEditorState();
+  scheduleSave();
+  toast(`已插入 ${rows} × ${cols} 表格`);
+}
+
+function convertSelectionToTable(): boolean {
+  const selection = window.getSelection();
+  const text = selection?.toString() ?? '';
+  const html = markdownTableToHtml(text);
+  if (!html || !editorEl) return false;
+  const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+  if (range) {
+    range.deleteContents();
+    range.insertNode(range.createContextualFragment(html));
+  } else {
+    editorEl.focus();
+    insertBlock(html);
+  }
+  focusFirstTableCell();
+  syncEditorState();
+  scheduleSave();
+  toast('已把选中的 Markdown 表格转成表格');
+  return true;
+}
+
+function tableAddRow(position: 'above' | 'below'): void {
+  const context = currentTableContext();
+  if (!context) return;
+  const row = document.createElement('tr');
+  const cols = context.row.cells.length;
+  for (let i = 0; i < cols; i += 1) {
+    const cell = document.createElement('td');
+    cell.innerHTML = '<br>';
+    row.appendChild(cell);
+  }
+  context.row.insertAdjacentElement(position === 'above' ? 'beforebegin' : 'afterend', row);
+  scheduleSave();
+}
+
+function tableAddColumn(position: 'left' | 'right'): void {
+  const context = currentTableContext();
+  if (!context) return;
+  const index = context.cell.cellIndex;
+  const isHeaderRow = context.row.cells[index]?.tagName === 'TH';
+
+  for (const row of Array.from(context.table.rows) as HTMLTableRowElement[]) {
+    const reference = row.cells[index] ?? null;
+    const header = reference ? reference.tagName === 'TH' : isHeaderRow;
+    const cell = document.createElement(header ? 'th' : 'td');
+    cell.innerHTML = header ? '新列' : '<br>';
+    if (reference) {
+      reference.insertAdjacentElement(position === 'left' ? 'beforebegin' : 'afterend', cell);
+    } else {
+      row.appendChild(cell);
+    }
+  }
+  scheduleSave();
+}
+
+function tableDeleteRow(): void {
+  const context = currentTableContext();
+  if (!context) return;
+  if (context.table.rows.length <= 1) context.table.remove();
+  else context.row.remove();
+  syncEditorState();
+  scheduleSave();
+}
+
+function tableDeleteColumn(): void {
+  const context = currentTableContext();
+  if (!context) return;
+  const index = context.cell.cellIndex;
+  const firstRow = context.table.rows[0];
+  const colCount = firstRow ? firstRow.cells.length : 0;
+  if (colCount <= 1) {
+    context.table.remove();
+  } else {
+    for (const row of Array.from(context.table.rows)) {
+      row.cells[index]?.remove();
+    }
+  }
+  syncEditorState();
+  scheduleSave();
+}
+
+function tableRemove(): void {
+  currentTableElement()?.remove();
+  syncEditorState();
+  scheduleSave();
+}
+
+/** 表格按钮：插入（网格选择）+ 选中文本转换 + 表格结构操作 */
+function openTableMenu(anchor: HTMLElement): void {
+  const inTable = currentTableContext() !== null;
+  const selectionText = window.getSelection()?.toString() ?? '';
+  const canConvert = markdownTableToHtml(selectionText) !== null;
+
+  const picks = Array.from({ length: 64 }, (_, index) => {
+    const rows = Math.floor(index / 8) + 1;
+    const cols = (index % 8) + 1;
+    return `<button type="button" class="table-pick" data-rows="${rows}" data-cols="${cols}" aria-label="插入 ${rows} 行 ${cols} 列表格"></button>`;
+  }).join('');
+
+  openPopover(
+    anchor,
+    `<div class="table-menu">
+      <div class="menu-label">插入表格 <b data-table-size>1 × 1</b></div>
+      <div class="table-picker" data-table-picker>${picks}</div>
+      ${
+        canConvert
+          ? '<div class="menu-sep"></div><button class="menu-item" data-table-action="convert">把选中的文本转成表格</button>'
+          : ''
+      }
+      ${
+        inTable
+          ? `<div class="menu-sep"></div>
+             <div class="menu-label">当前表格</div>
+             <button class="menu-item" data-table-action="row-above">上方插入行</button>
+             <button class="menu-item" data-table-action="row-below">下方插入行</button>
+             <button class="menu-item" data-table-action="col-left">左侧插入列</button>
+             <button class="menu-item" data-table-action="col-right">右侧插入列</button>
+             <button class="menu-item" data-table-action="row-delete">删除本行</button>
+             <button class="menu-item" data-table-action="col-delete">删除本列</button>
+             <button class="menu-item danger" data-table-action="remove">删除整个表格</button>`
+          : ''
+      }
+    </div>`,
+    (popover) => {
+      const grid = popover.querySelector<HTMLElement>('[data-table-picker]');
+      const sizeLabel = popover.querySelector<HTMLElement>('[data-table-size]');
+
+      grid?.addEventListener('pointerover', (event) => {
+        const target = (event.target as HTMLElement).closest<HTMLElement>('[data-rows]');
+        if (!target || !grid) return;
+        const rows = Number(target.dataset.rows);
+        const cols = Number(target.dataset.cols);
+        grid.querySelectorAll<HTMLElement>('[data-rows]').forEach((cell) => {
+          const active = Number(cell.dataset.rows) <= rows && Number(cell.dataset.cols) <= cols;
+          cell.classList.toggle('is-on', active);
+        });
+        if (sizeLabel) sizeLabel.textContent = `${rows} × ${cols}`;
+      });
+
+      popover.addEventListener('click', (event) => {
+        const target = event.target as HTMLElement;
+
+        const pick = target.closest<HTMLElement>('[data-rows]');
+        if (pick) {
+          closePopover();
+          insertTable(Number(pick.dataset.rows), Number(pick.dataset.cols));
+          return;
+        }
+
+        const action = target.closest<HTMLElement>('[data-table-action]')?.dataset.tableAction;
+        if (!action) return;
+        closePopover();
+        switch (action) {
+          case 'convert':
+            convertSelectionToTable();
+            break;
+          case 'row-above':
+            tableAddRow('above');
+            break;
+          case 'row-below':
+            tableAddRow('below');
+            break;
+          case 'col-left':
+            tableAddColumn('left');
+            break;
+          case 'col-right':
+            tableAddColumn('right');
+            break;
+          case 'row-delete':
+            tableDeleteRow();
+            break;
+          case 'col-delete':
+            tableDeleteColumn();
+            break;
+          case 'remove':
+            tableRemove();
+            break;
+          default:
+            break;
+        }
+      });
+    },
+  );
+}
 

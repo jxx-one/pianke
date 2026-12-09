@@ -2126,3 +2126,54 @@ input[type="range"] {
 .bar-meta {
   font-size: 12.5px;
 }
+
+/* ------------------------------- 正文表格 ------------------------------- */
+
+.note-editor table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.7em 0;
+  font-size: 0.95em;
+}
+
+.note-editor th,
+.note-editor td {
+  border: 1px solid color-mix(in srgb, var(--paper-ink) 22%, transparent);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 3em;
+}
+
+.note-editor th {
+  background: color-mix(in srgb, var(--paper-ink) 8%, transparent);
+  font-weight: 600;
+}
+
+/* 表格选择器（8×8 网格） */
+.table-menu {
+  width: 208px;
+}
+
+.table-picker {
+  display: grid;
+  grid-template-columns: repeat(8, 16px);
+  gap: 3px;
+  padding: 4px 10px 10px;
+}
+
+.table-pick {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.1s var(--ease), border-color 0.1s var(--ease);
+}
+
+.table-pick.is-on {
+  background: var(--primary-weak);
+  border-color: var(--focus);
+}
