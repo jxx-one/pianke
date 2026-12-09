@@ -20,3 +20,5 @@ Thumbs.db
 !.vscode/extensions.json
 *.log
 
+
+!.dev.vars.example
