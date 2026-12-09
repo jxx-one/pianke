@@ -1,5 +1,5 @@
 import type { Env, NoteRow } from './types';
-import { verifyPassword, createPasswordRecord } from './auth';
+import { verifyPassword, createPasswordRecord, timingSafeEqualString } from './auth';
 import { randomToken } from './seal';
 import { toNote } from './db';
 import type { Note } from './types';
@@ -126,6 +126,7 @@ export async function openShare(
   env: Env,
   token: string,
   password?: string,
+  options: { skipPasswordCheck?: boolean } = {},
 ): Promise<OpenShareResult> {
   const share = await env.DB.prepare('SELECT * FROM shares WHERE token = ?').bind(token).first<ShareRow>();
   if (!share) return { status: 'not_found' };
@@ -135,7 +136,7 @@ export async function openShare(
   const noteRow = await env.DB.prepare('SELECT * FROM notes WHERE id = ?').bind(share.note_id).first<NoteRow>();
   if (!noteRow) return { status: 'not_found' };
 
-  if (share.password_hash && share.password_salt) {
+  if (share.password_hash && share.password_salt && !options.skipPasswordCheck) {
     if (!password) return { status: 'password_required' };
     const ok = await verifyPassword(
       password,
@@ -151,3 +152,63 @@ export async function openShare(
 
   return { status: 'ok', note: toNote(noteRow), share };
 }
+
+/* ------------------------- 分享页的附件访问凭证 ------------------------- */
+/**
+ * 口令分享解锁成功后发一枚短期 Cookie，只作用于该分享的路径，
+ * 这样分享页里的图片/视频/附件（走 /api/public/shares/:token/attachments/:id）
+ * 就能像登录态一样被读取，而不需要把附件接口整体放开。
+ */
+const SHARE_COOKIE_TTL_SECONDS = 2 * 60 * 60;
+const shareEncoder = new TextEncoder();
+
+function toBase64UrlBytes(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i] as number);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function hmacText(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    shareEncoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, shareEncoder.encode(message));
+  return toBase64UrlBytes(new Uint8Array(signature));
+}
+
+async function tokenDigest(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', shareEncoder.encode(token));
+  return [...new Uint8Array(digest)].slice(0, 4).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function shareGateCookieName(token: string): Promise<string> {
+  return `share_${await tokenDigest(token)}`;
+}
+
+export async function issueShareGate(env: Env, token: string): Promise<{ name: string; header: string; maxAge: number }> {
+  const expiresAt = Math.floor(Date.now() / 1000) + SHARE_COOKIE_TTL_SECONDS;
+  const signature = await hmacText(env.SESSION_SECRET, `share:${token}:${expiresAt}`);
+  const name = await shareGateCookieName(token);
+  const header = `${name}=${expiresAt}.${signature}; Path=/api/public/shares/${token}; HttpOnly; SameSite=Lax; Max-Age=${SHARE_COOKIE_TTL_SECONDS}`;
+  return { name, header, maxAge: SHARE_COOKIE_TTL_SECONDS };
+}
+
+export async function verifyShareGate(env: Env, token: string, cookieValue: string | null): Promise<boolean> {
+  if (!cookieValue) return false;
+  const [expText, signature] = cookieValue.split('.');
+  const expiresAt = Number(expText);
+  if (!Number.isFinite(expiresAt) || expiresAt * 1000 < Date.now()) return false;
+  const expected = await hmacText(env.SESSION_SECRET, `share:${token}:${expiresAt}`);
+  return timingSafeEqualString(signature ?? '', expected);
+}
+
+/** 按 token 取一行分享记录（不做状态判断，调用方自己判断） */
+export async function getShareByToken(env: Env, token: string): Promise<ShareRow | null> {
+  return env.DB.prepare('SELECT * FROM shares WHERE token = ?').bind(token).first<ShareRow>();
+}
+
+

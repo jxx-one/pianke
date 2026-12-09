@@ -81,6 +81,21 @@ function stripDuplicateTitle(html: string, title: string): string {
   return html;
 }
 
+/** 把正文里的 /api/attachments/<id> 换成本分享的公开附件地址（匿名访客也能看/下载） */
+function rewriteAttachmentUrls(scope: HTMLElement, shareToken: string): void {
+  const prefix = '/api/attachments/';
+  const base = `/api/public/shares/${encodeURIComponent(shareToken)}/attachments/`;
+
+  scope.querySelectorAll<HTMLElement>('[href^="/api/attachments/"], [src^="/api/attachments/"]').forEach((element) => {
+    for (const attr of ['href', 'src']) {
+      const value = element.getAttribute(attr);
+      if (!value || !value.startsWith(prefix)) continue;
+      const id = value.slice(prefix.length).split(/[?#]/)[0];
+      if (id) element.setAttribute(attr, base + id);
+    }
+  });
+}
+
 function renderNote(siteName: string, note: ShareNote): void {
   const body = stripDuplicateTitle(sanitizeHtml(note.content), note.title);
   root.innerHTML = shell(
@@ -95,6 +110,9 @@ function renderNote(siteName: string, note: ShareNote): void {
       <p class="share-foot">只读分享 · 由「${escapeHtml(siteName || '片刻')}」生成</p>
     </article>`,
   );
+
+  const bodyEl = root.querySelector<HTMLElement>('.share-body');
+  if (bodyEl) rewriteAttachmentUrls(bodyEl, token);
 }
 
 function renderPasswordGate(siteName: string, title: string, message = ''): void {

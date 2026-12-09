@@ -2074,3 +2074,55 @@ input[type="range"] {
 .note-editor a.file-chip:hover {
   background: color-mix(in srgb, var(--paper-ink) 13%, transparent);
 }
+
+/* ---------- 图标与格式栏放大一档（100% 缩放下更好点、更清晰） ---------- */
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.note-bar {
+  gap: 2px;
+  padding: 6px var(--space-3);
+}
+
+.fmt-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+.fmt-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fmt-btn.glyph-b {
+  font-size: 16px;
+}
+
+.fmt-btn.glyph-i {
+  font-size: 17px;
+}
+
+.fmt-btn.glyph-u,
+.fmt-btn.glyph-s {
+  font-size: 15px;
+}
+
+.fmt-sep {
+  height: 20px;
+  margin: 0 var(--space-2);
+}
+
+.bar-meta {
+  font-size: 12.5px;
+}

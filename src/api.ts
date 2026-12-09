@@ -15,6 +15,8 @@ import {
   pruneOrphanAttachments,
   pruneUnreferencedAttachments,
   saveAttachment,
+  extractAttachmentIds,
+  getAttachmentRow,
 } from './attachments';
 import { loadSettings, saveSettings, type SettingsPatch } from './settings';
 import {
@@ -113,7 +115,8 @@ async function startSession(c: Context<{ Bindings: Env }>): Promise<void> {
 
 api.use('*', async (c, next) => {
   const isAttachmentGet =
-    c.req.method === 'GET' && /^\/api\/attachments\/[0-9a-fA-F-]{36}$/.test(c.req.path);
+    c.req.method === 'GET' &&
+    /^\/api\/(?:public\/shares\/[^/]+\/)?attachments\/[0-9a-fA-F-]{36}$/.test(c.req.path);
   if (!isAttachmentGet) c.header('Cache-Control', 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
@@ -495,14 +498,29 @@ api.delete('/shares/:id', async (c) => {
 /** 公开访问（无需登录）：先看元信息，再凭口令取内容 */
 api.get('/public/shares/:token', async (c) => {
   const token = c.req.param('token');
-  const result = await shares.openShare(c.env, token);
+  const share = await shares.getShareByToken(c.env, token);
   const settings = await loadSettings(c.env);
+
+  if (!share) return c.json({ status: 'not_found', siteName: settings.siteName }, 404);
+
+  // 口令分享：如果浏览器还持有解锁 Cookie，就当作已解锁，直接返回内容
+  const hasPassword = Boolean(share.password_hash);
+  // 口令分享：浏览器还持有解锁 Cookie 时直接放行（刷新页面不用再输一次）
+  const gateOk =
+    hasPassword &&
+    (await shares.verifyShareGate(
+      c.env,
+      token,
+      auth.readCookie(c.req.header('Cookie') ?? null, await shares.shareGateCookieName(token)),
+    ));
+
+  const result = await shares.openShare(c.env, token, undefined, { skipPasswordCheck: gateOk });
 
   if (result.status === 'password_required') {
     return c.json({
       status: 'password_required',
       siteName: settings.siteName,
-      title: result.note ? result.note.title : '',
+      title: '',
     });
   }
   if (result.status !== 'ok' || !result.note) {
@@ -536,6 +554,11 @@ api.post('/public/shares/:token', async (c) => {
   if (result.status !== 'ok' || !result.note) {
     return c.json({ status: result.status, siteName: settings.siteName }, 404);
   }
+
+  // 解锁成功后发一枚短期 Cookie，让分享页里的图片/视频/附件也能取到
+  const gate = await shares.issueShareGate(c.env, token);
+  c.header('Set-Cookie', gate.header);
+
   return c.json({
     status: 'ok',
     siteName: settings.siteName,
@@ -546,6 +569,39 @@ api.post('/public/shares/:token', async (c) => {
       color: result.note.color,
     },
   });
+});
+
+/** 公开附件：随分享令牌访问，图片/视频/文件都能看/下载（只放行该便笺用到的附件） */
+api.get('/public/shares/:token/attachments/:id', async (c) => {
+  const token = c.req.param('token');
+  const id = c.req.param('id');
+
+  const share = await shares.getShareByToken(c.env, token);
+  if (!share || share.revoked === 1) return new Response('Not Found', { status: 404 });
+  if (share.expires_at && share.expires_at <= Date.now()) {
+    return new Response('Expired', { status: 410 });
+  }
+
+  if (share.password_hash) {
+    const cookieName = await shares.shareGateCookieName(token);
+    const unlocked = await shares.verifyShareGate(c.env, token, auth.readCookie(c.req.header('Cookie') ?? null, cookieName));
+    if (!unlocked) return new Response('Forbidden', { status: 403 });
+  }
+
+  const noteRow = await c.env.DB.prepare('SELECT content FROM notes WHERE id = ?')
+    .bind(share.note_id)
+    .first<{ content: string }>();
+  if (!noteRow) return new Response('Not Found', { status: 404 });
+
+  const attachment = await getAttachmentRow(c.env, id);
+  if (!attachment) return new Response('Not Found', { status: 404 });
+
+  // 只允许该便笺自己的、或正文里引用到的附件，避免遍历 id 抓到别的文件
+  const allowed =
+    attachment.note_id === share.note_id || extractAttachmentIds(noteRow.content).has(attachment.id);
+  if (!allowed) return new Response('Not Found', { status: 404 });
+
+  return attachmentResponse(c.env, id, c.req.header('Range') ?? null);
 });
 
 /* ---------------------------------- 附件 ---------------------------------- */
@@ -640,4 +696,6 @@ api.onError((err, c) => {
 });
 
 export { api };
+
+
 
