@@ -2252,3 +2252,42 @@ body.is-resizing-row * {
   border: none;
   border-radius: 50%;
 }
+
+/* ------------------------------ 分享二维码 ------------------------------ */
+
+.qr-modal {
+  max-width: 380px;
+  text-align: center;
+}
+
+.qr-wrap {
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  margin: 0 auto var(--space-3);
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  width: fit-content;
+}
+
+.qr-wrap svg {
+  width: 200px;
+  height: 200px;
+  display: block;
+}
+
+.qr-link {
+  margin-bottom: var(--space-2);
+}
+
+.qr-link .input {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.qr-modal .hint {
+  margin: 0 0 var(--space-4);
+  text-align: center;
+}

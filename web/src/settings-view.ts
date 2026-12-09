@@ -142,10 +142,21 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
 
         <section class="card">
           <h2 class="card-title">分享</h2>
-          <div class="field">
-            <label for="set-share-expiry">默认有效期（天，0 = 永久）</label>
-            <input class="input" id="set-share-expiry" type="number" min="0" max="365" step="1" data-set="shareDefaultExpiryDays" value="${s.shareDefaultExpiryDays}" />
+          <div class="grid-3">
+            <div class="field">
+              <label for="set-share-expiry">默认有效期（天，0 = 永久）</label>
+              <input class="input" id="set-share-expiry" type="number" min="0" max="365" step="1" data-set="shareDefaultExpiryDays" value="${s.shareDefaultExpiryDays}" />
+            </div>
+            <div class="field">
+              <label for="set-share-length">短码长度（3–15）</label>
+              <input class="input" id="set-share-length" type="number" min="3" max="15" step="1" data-set="shareTokenLength" value="${s.shareTokenLength}" />
+            </div>
+            <div class="field">
+              <label for="set-share-prefix">链接前缀</label>
+              <input class="input" id="set-share-prefix" data-set="sharePathPrefix" value="${s.sharePathPrefix}" placeholder="s" />
+            </div>
           </div>
+          <p class="hint" style="margin-bottom:var(--space-4)">链接形如 <code>/${s.sharePathPrefix}/${'x'.repeat(Math.min(15, Math.max(3, s.shareTokenLength)))}</code>；前缀只能小写字母、数字、连字符（改完立即生效，已发出的旧链接不受影响）。</p>
           <button class="btn btn-ghost" data-shares>${icon.file}管理分享链接</button>
         </section>
 

@@ -1,11 +1,14 @@
 import { extraApi, type NoteSummary, type ShareInfo } from './api';
 import { icon } from './icons';
+import { buildShareUrl } from './share-url';
+import { openQrDialog } from './qr-dialog';
 
 /** 分享链接管理：新建（口令 + 有效期）、复制、撤销、删除 */
 
 export interface SharesContext {
   notes: NoteSummary[];
   defaultExpiryDays: number;
+  pathPrefix: string;
   onBack: () => void;
   toast: (message: string, kind?: 'info' | 'error') => void;
 }
@@ -25,8 +28,8 @@ function formatDate(timestamp: number | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function shareUrl(token: string): string {
-  return `${location.origin}/s/${token}`;
+function shareUrl(token: string, prefix: string): string {
+  return buildShareUrl(token, prefix);
 }
 
 async function copyText(text: string, ctx: SharesContext): Promise<void> {
@@ -44,7 +47,7 @@ function shareStatus(share: ShareInfo): { label: string; className: string } {
   return { label: '有效', className: 'badge is-live' };
 }
 
-function renderTable(shares: ShareInfo[]): string {
+function renderTable(shares: ShareInfo[], prefix: string): string {
   if (shares.length === 0) {
     return '<p class="hint">还没有分享链接。打开右上角「新建分享」生成一条。</p>';
   }
@@ -64,6 +67,7 @@ function renderTable(shares: ShareInfo[]): string {
             <td style="font-variant-numeric:tabular-nums">${share.views}</td>
             <td>
               <button class="link-btn" data-copy="${share.token}">复制</button>
+              <button class="link-btn" data-qr="${share.token}">二维码</button>
               ${share.revoked ? '' : `<button class="link-btn danger" data-revoke="${share.id}">撤销</button>`}
               <button class="link-btn danger" data-delete="${share.id}">删除</button>
             </td>
@@ -117,6 +121,7 @@ export async function renderSharesPage(container: HTMLElement, ctx: SharesContex
       </div>
     </div>`;
 
+  const prefix = ctx.pathPrefix || 's';
   const listEl = container.querySelector<HTMLElement>('[data-list]');
   const formEl = container.querySelector<HTMLElement>('[data-form]');
   const resultEl = container.querySelector<HTMLElement>('[data-create-result]');
@@ -125,7 +130,7 @@ export async function renderSharesPage(container: HTMLElement, ctx: SharesContex
     if (!listEl) return;
     try {
       const shares = await extraApi.listShares();
-      listEl.innerHTML = renderTable(shares);
+      listEl.innerHTML = renderTable(shares, prefix);
     } catch (error) {
       listEl.innerHTML = `<p class="hint">${escapeHtml(error instanceof Error ? error.message : '加载失败')}</p>`;
     }
@@ -156,7 +161,7 @@ export async function renderSharesPage(container: HTMLElement, ctx: SharesContex
           password: password || undefined,
           expiresInDays: Number.isFinite(days) ? days : 0,
         });
-        const url = shareUrl(share.token);
+        const url = shareUrl(share.token, prefix);
         if (resultEl) {
           resultEl.innerHTML = `已生成：<a href="${url}" target="_blank" rel="noopener">${escapeHtml(url)}</a>`;
         }
@@ -173,11 +178,17 @@ export async function renderSharesPage(container: HTMLElement, ctx: SharesContex
   listEl?.addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
     const copyToken = target.closest<HTMLElement>('[data-copy]')?.dataset.copy;
+    const qrToken = target.closest<HTMLElement>('[data-qr]')?.dataset.qr;
     const revokeId = target.closest<HTMLElement>('[data-revoke]')?.dataset.revoke;
     const deleteId = target.closest<HTMLElement>('[data-delete]')?.dataset.delete;
 
     if (copyToken) {
-      void copyText(shareUrl(copyToken), ctx);
+      void copyText(shareUrl(copyToken, prefix), ctx);
+      return;
+    }
+
+    if (qrToken) {
+      openQrDialog({ url: shareUrl(qrToken, prefix), title: '分享二维码' });
       return;
     }
     if (revokeId) {
@@ -207,3 +218,4 @@ export async function renderSharesPage(container: HTMLElement, ctx: SharesContex
 
   await load();
 }
+

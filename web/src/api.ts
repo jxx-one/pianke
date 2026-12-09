@@ -225,6 +225,8 @@ export interface AppSettings {
   historyIntervalMinutes: number;
   historyRetention: number;
   shareDefaultExpiryDays: number;
+  shareTokenLength: number;
+  sharePathPrefix: string;
   sessionDays: number;
   backgrounds: BackgroundState;
   webdav: WebDavSettings;
@@ -374,5 +376,6 @@ export const extraApi = {
     return `/api/public/background/${target}?v=${version}`;
   },
 };
+
 
 

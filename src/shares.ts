@@ -1,6 +1,6 @@
 import type { Env, NoteRow } from './types';
 import { verifyPassword, createPasswordRecord, timingSafeEqualString } from './auth';
-import { randomToken } from './seal';
+import { loadSettings } from './settings';
 import { toNote } from './db';
 import type { Note } from './types';
 
@@ -47,16 +47,28 @@ function toInfo(row: ShareRow, noteTitle: string): ShareInfo {
   };
 }
 
+/** 短码字符集：去掉容易看混的 0/O/o、1/l/I */
+const TOKEN_CHARSET = 'abcdefghijkmnpqrstuvwxyz23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function randomShareToken(length: number): string {
+  const size = Math.min(Math.max(length, 3), 15);
+  const bytes = crypto.getRandomValues(new Uint8Array(size));
+  let token = '';
+  for (let i = 0; i < size; i += 1) token += TOKEN_CHARSET[(bytes[i] as number) % TOKEN_CHARSET.length];
+  return token;
+}
+
 export async function createShare(
   env: Env,
   noteId: string,
-  options: { password?: string; expiresInDays?: number } = {},
+  options: { password?: string; expiresInDays?: number; tokenLength?: number } = {},
 ): Promise<ShareInfo | null> {
   const note = await env.DB.prepare('SELECT * FROM notes WHERE id = ?').bind(noteId).first<NoteRow>();
   if (!note) return null;
 
+  const settings = await loadSettings(env);
+  const tokenLength = options.tokenLength ?? settings.shareTokenLength;
   const id = crypto.randomUUID();
-  const token = randomToken(18);
   const now = Date.now();
   const days = options.expiresInDays ?? 0;
   const expiresAt = days > 0 ? now + days * 86_400_000 : null;
@@ -69,12 +81,25 @@ export async function createShare(
     hash = record.hash;
   }
 
-  await env.DB.prepare(
-    `INSERT INTO shares (id, token, note_id, password_salt, password_hash, expires_at, revoked, views, created_at, last_viewed_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, NULL)`,
-  )
-    .bind(id, token, noteId, salt, hash, expiresAt, now)
-    .run();
+  // 短码可能撞车（尤其 3–5 位），冲突就换一个重试
+  let token = '';
+  let inserted = false;
+  for (let attempt = 0; attempt < 8 && !inserted; attempt += 1) {
+    token = randomShareToken(tokenLength);
+    try {
+      await env.DB.prepare(
+        `INSERT INTO shares (id, token, note_id, password_salt, password_hash, expires_at, revoked, views, created_at, last_viewed_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, NULL)`,
+      )
+        .bind(crypto.randomUUID(), token, noteId, salt, hash, expiresAt, now)
+        .run();
+      inserted = true;
+    } catch (error) {
+      if (!/UNIQUE|constraint/i.test(String(error))) throw error;
+    }
+  }
+
+  if (!inserted) throw new Error('生成分享短码失败，请重试或把短码长度调大');
 
   return {
     id,
@@ -210,5 +235,6 @@ export async function verifyShareGate(env: Env, token: string, cookieValue: stri
 export async function getShareByToken(env: Env, token: string): Promise<ShareRow | null> {
   return env.DB.prepare('SELECT * FROM shares WHERE token = ?').bind(token).first<ShareRow>();
 }
+
 
 

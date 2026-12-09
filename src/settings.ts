@@ -38,6 +38,10 @@ export interface AppSettings {
   historyIntervalMinutes: number;
   historyRetention: number;
   shareDefaultExpiryDays: number;
+  /** 分享短码长度 3–15，默认 6 */
+  shareTokenLength: number;
+  /** 分享链接的路径前缀，默认 s（即 /s/<token>） */
+  sharePathPrefix: string;
   /** 登录保持天数（1–365，默认 7） */
   sessionDays: number;
   backgrounds: BackgroundSettings;
@@ -55,6 +59,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   historyIntervalMinutes: 10,
   historyRetention: 50,
   shareDefaultExpiryDays: 7,
+  shareTokenLength: 6,
+  sharePathPrefix: 's',
   sessionDays: 7,
   backgrounds: { login: 0, app: 0, overlay: 55 },
   webdav: {
@@ -95,6 +101,11 @@ function normalize(raw: unknown): AppSettings {
     historyIntervalMinutes: clamp(input.historyIntervalMinutes, 0, 10080, DEFAULT_SETTINGS.historyIntervalMinutes),
     historyRetention: clamp(input.historyRetention, 1, 500, DEFAULT_SETTINGS.historyRetention),
     shareDefaultExpiryDays: clamp(input.shareDefaultExpiryDays, 0, 3650, DEFAULT_SETTINGS.shareDefaultExpiryDays),
+    shareTokenLength: clamp(input.shareTokenLength, 3, 15, DEFAULT_SETTINGS.shareTokenLength),
+    sharePathPrefix: (() => {
+      const raw = typeof input.sharePathPrefix === 'string' ? input.sharePathPrefix.trim().toLowerCase().replace(/^\/+|\/+$/g, '') : '';
+      return /^[a-z0-9][a-z0-9-]{0,23}$/.test(raw) ? raw : DEFAULT_SETTINGS.sharePathPrefix;
+    })(),
     sessionDays: clamp(input.sessionDays, 1, 365, DEFAULT_SETTINGS.sessionDays),
     backgrounds: {
       login: clamp(backgroundInput.login, 0, Number.MAX_SAFE_INTEGER, 0),
@@ -136,6 +147,8 @@ export interface SettingsPatch {
   historyIntervalMinutes?: number;
   historyRetention?: number;
   shareDefaultExpiryDays?: number;
+  shareTokenLength?: number;
+  sharePathPrefix?: string;
   sessionDays?: number;
   backgrounds?: Partial<BackgroundSettings>;
   webdav?: {
@@ -183,5 +196,6 @@ export async function markBackupRun(env: Env, status: string): Promise<void> {
   settings.webdav.lastStatus = status.slice(0, 300);
   await setSetting(env.DB, SETTINGS_KEY, JSON.stringify(settings));
 }
+
 
 

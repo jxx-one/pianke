@@ -268,6 +268,14 @@ api.put('/settings', async (c) => {
   if (readNumber(body, 'historyRetention') !== undefined) patch.historyRetention = readNumber(body, 'historyRetention');
   if (readNumber(body, 'shareDefaultExpiryDays') !== undefined) patch.shareDefaultExpiryDays = readNumber(body, 'shareDefaultExpiryDays');
   if (readNumber(body, 'sessionDays') !== undefined) patch.sessionDays = readNumber(body, 'sessionDays');
+  if (readNumber(body, 'shareTokenLength') !== undefined) patch.shareTokenLength = readNumber(body, 'shareTokenLength');
+  if (typeof body.sharePathPrefix === 'string') {
+    const raw = body.sharePathPrefix.trim().toLowerCase().replace(/^\/+|\/+$/g, '');
+    if (!/^[a-z0-9][a-z0-9-]{0,23}$/.test(raw)) {
+      return c.json({ error: 'invalid_prefix', message: '链接前缀只能是小写字母、数字、连字符，1–24 位' }, 400);
+    }
+    patch.sharePathPrefix = raw;
+  }
 
   if (body.webdav && typeof body.webdav === 'object') {
     const dav = body.webdav as Record<string, unknown>;
@@ -701,6 +709,7 @@ api.onError((err, c) => {
 });
 
 export { api };
+
 
 
 

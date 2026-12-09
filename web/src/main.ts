@@ -15,6 +15,9 @@ import { icon } from './icons';
 import { EMOJI_GROUPS, loadRecentEmoji, pushRecentEmoji } from './emojis';
 import { PALETTE, colorStyleAttribute, colorVars, isHexColor } from './colors';
 import { downloadText, noteToMarkdown, safeFileName } from './markdown-export';
+import { buildShareUrl, parseSharePath } from './share-url';
+import { openQrDialog } from './qr-dialog';
+import { mountSharePage } from './share-view';
 import {
   buildEmbedHtml,
   compressImage,
@@ -155,6 +158,13 @@ initSidebarWidth();
 void boot();
 
 async function boot(): Promise<void> {
+  // 自定义分享前缀（如 /p/<token>）会落到 SPA，这里直接渲染分享页
+  const shareRoute = parseSharePath(location.pathname);
+  if (shareRoute) {
+    mountSharePage(root, shareRoute.token);
+    return;
+  }
+
   try {
     const [session, config] = await Promise.all([api.session(), extraApi.config().catch(() => null)]);
     state.session = session;
@@ -1669,6 +1679,8 @@ const FALLBACK_SETTINGS: AppSettings = {
   historyIntervalMinutes: 10,
   historyRetention: 50,
   shareDefaultExpiryDays: 7,
+  shareTokenLength: 6,
+  sharePathPrefix: 's',
   sessionDays: 7,
   backgrounds: { login: 0, app: 0, overlay: 55 },
   webdav: {
@@ -1714,6 +1726,7 @@ function openSharesPage(): void {
   void renderSharesPage(workspace, {
     notes: state.notes,
     defaultExpiryDays: state.settings?.shareDefaultExpiryDays ?? 7,
+    pathPrefix: state.settings?.sharePathPrefix ?? 's',
     onBack: backToNotes,
     toast,
   });
@@ -1862,10 +1875,6 @@ async function openShareDialog(): Promise<void> {
        <input class="input" id="share-dialog-days" type="number" min="0" max="365" value="${defaultDays}" />
      </div>
      <p class="form-error" data-share-error hidden>${icon.warning}<span></span></p>
-     <div class="field" data-share-result hidden>
-       <label>分享链接</label>
-       <input class="input" data-share-url readonly />
-     </div>
      <div class="modal-actions">
        <button class="btn btn-ghost" data-close>关闭</button>
        <button class="btn btn-primary" data-create>生成链接</button>
@@ -1873,8 +1882,6 @@ async function openShareDialog(): Promise<void> {
     (modal, close) => {
       const passwordInput = modal.querySelector<HTMLInputElement>('#share-dialog-pw');
       const daysInput = modal.querySelector<HTMLInputElement>('#share-dialog-days');
-      const resultField = modal.querySelector<HTMLElement>('[data-share-result]');
-      const urlInput = modal.querySelector<HTMLInputElement>('[data-share-url]');
       const errorBox = modal.querySelector<HTMLElement>('[data-share-error]');
       const errorText = errorBox?.querySelector('span');
       const createButton = modal.querySelector<HTMLButtonElement>('[data-create]');
@@ -1892,32 +1899,32 @@ async function openShareDialog(): Promise<void> {
               password: password || undefined,
               expiresInDays: Number.isFinite(days) ? days : 0,
             });
-            const url = `${location.origin}/s/${share.token}`;
-            if (resultField && urlInput) {
-              resultField.hidden = false;
-              urlInput.value = url;
-              urlInput.select();
-            }
+            const url = buildShareUrl(share.token, state.settings?.sharePathPrefix);
+            close();
+            openQrDialog({
+              url,
+              title: '分享链接已创建',
+              hint: [
+                share.hasPassword ? '已设置访问口令' : '无需口令',
+                share.expiresAt ? `有效期至 ${new Date(share.expiresAt).toLocaleDateString('zh-CN')}` : '永久有效',
+              ].join(' · '),
+            });
             try {
               await navigator.clipboard.writeText(url);
-              toast('链接已复制到剪贴板');
             } catch {
-              /* 复制失败就让用户手动复制 */
+              /* 剪贴板不可用时，弹窗里还能手动复制 */
             }
-            createButton.textContent = '再生成一条';
           } catch (error) {
             if (errorBox && errorText) {
               errorBox.hidden = false;
               errorText.textContent = messageOf(error);
             }
-            createButton.textContent = '生成链接';
           } finally {
             createButton.disabled = false;
+            createButton.textContent = '生成链接';
           }
         })();
       });
-
-      void close;
     },
   );
 }
@@ -2421,6 +2428,8 @@ async function exportNoteMarkdown(noteId: string): Promise<void> {
     handleError(error);
   }
 }
+
+
 
 
 
