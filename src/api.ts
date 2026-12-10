@@ -18,7 +18,7 @@ import {
   extractAttachmentIds,
   getAttachmentRow,
 } from './attachments';
-import { loadSettings, saveSettings, type SettingsPatch } from './settings';
+import { loadSettings, normalizeNoteColor, saveSettings, type SettingsPatch } from './settings';
 import {
   MAX_BACKGROUND_BYTES,
   backgroundInfo,
@@ -259,6 +259,9 @@ api.put('/settings', async (c) => {
   const patch: SettingsPatch = {};
   if (typeof body.siteName === 'string') patch.siteName = body.siteName;
   if (typeof body.siteDescription === 'string') patch.siteDescription = body.siteDescription;
+  if (typeof body.defaultNoteColor === 'string') {
+    patch.defaultNoteColor = normalizeNoteColor(body.defaultNoteColor);
+  }
   if (readNumber(body, 'editorFontSize') !== undefined) patch.editorFontSize = readNumber(body, 'editorFontSize');
   if (readNumber(body, 'editorLineHeight') !== undefined) patch.editorLineHeight = readNumber(body, 'editorLineHeight');
   if (body.editorFontFamily === 'sans' || body.editorFontFamily === 'serif') patch.editorFontFamily = body.editorFontFamily;
@@ -364,11 +367,13 @@ api.post('/notes', async (c) => {
   if (content.length > MAX_CONTENT_LENGTH) {
     return c.json({ error: 'payload_too_large', message: '便笺内容超出长度限制' }, 413);
   }
+  // 没显式指定颜色时，用设置里的默认便笺颜色
+  const settings = await loadSettings(c.env);
   const note = await db.createNote(c.env.DB, {
     content,
     title: db.deriveTitle(content),
     tags: db.normalizeTags(body.tags),
-    color: readColor(body) ?? 'gray',
+    color: readColor(body) ?? normalizeNoteColor(settings.defaultNoteColor),
     pinned: body.pinned === true,
     archived: body.archived === true,
   });

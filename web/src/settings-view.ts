@@ -1,6 +1,7 @@
 import { extraApi, type AppSettings } from './api';
 import { icon } from './icons';
 import { downloadText, noteToMarkdown } from './markdown-export';
+import { PALETTE, colorVars, isHexColor } from './colors';
 
 /** 设置页：站点 / 编辑器 / 同步 / 版本历史 / 分享 / WebDAV 备份 / 数据 / 账号 */
 
@@ -51,6 +52,64 @@ function formatTime(timestamp: number): string {
 
 const FONT_SIZES = [14, 15, 16, 17, 18, 20];
 const LINE_HEIGHTS = [1.6, 1.75, 1.85, 2.0, 2.2];
+
+/** 默认便笺颜色的预设（与便笺色盘一致） */
+const NOTE_COLORS: Array<{ name: string; label: string; hex: string }> = [
+  { name: 'yellow', label: '黄色', hex: '#fdf6c9' },
+  { name: 'green', label: '绿色', hex: '#e0efd5' },
+  { name: 'pink', label: '粉色', hex: '#fbe1e7' },
+  { name: 'purple', label: '紫色', hex: '#e9e2fb' },
+  { name: 'blue', label: '蓝色', hex: '#dce9f9' },
+  { name: 'gray', label: '灰色', hex: '#ededea' },
+];
+
+function colorLabel(value: string): string {
+  const preset = NOTE_COLORS.find((entry) => entry.name === value);
+  return preset ? `${preset.label}（${preset.name}）` : `自定义 ${value}`;
+}
+
+function seedHex(value: string): string {
+  const preset = NOTE_COLORS.find((entry) => entry.name === value);
+  if (preset) return preset.hex;
+  return isHexColor(value) ? value : '#fdf6c9';
+}
+
+/** 默认颜色选择器：6 个预设 + 12 个常用色 + 系统色盘 */
+function defaultColorPickerHtml(current: string): string {
+  const custom = isHexColor(current);
+  const presets = NOTE_COLORS.map(
+    (entry) =>
+      `<button type="button" class="color-swatch${!custom && entry.name === current ? ' is-active' : ''}" data-color-pick="${entry.name}" data-color="${entry.name}" aria-label="默认颜色：${entry.label}" title="${entry.label}"></button>`,
+  ).join('');
+  const palette = PALETTE.map(
+    (hex) =>
+      `<button type="button" class="color-swatch${current === hex ? ' is-active' : ''}" data-color-pick="${hex}" style="--paper: ${hex}" aria-label="默认颜色：${hex}" title="${hex}"></button>`,
+  ).join('');
+
+  return `<div class="color-row color-row--settings" data-default-color-row>${presets}${palette}</div>
+    <div class="default-color-preview" data-default-color-preview>便笺预览 · 记下此刻，片刻成笺</div>
+    <label class="color-picker-row color-picker-row--settings">
+      <input type="color" class="color-input" data-default-color-input value="${seedHex(current)}" aria-label="自定义默认便笺颜色" />
+      <span>色盘 · 自定义</span>
+    </label>`;
+}
+
+/** 预览块跟着当前选择变色（预设走 data-color，自定义走内联变量） */
+function paintDefaultPreview(element: HTMLElement | null, color: string): void {
+  if (!element) return;
+  const vars = colorVars(color);
+  if (vars) {
+    element.removeAttribute('data-color');
+    element.style.setProperty('--paper', vars.paper);
+    element.style.setProperty('--paper-ink', vars.ink);
+    element.style.setProperty('--paper-accent', vars.accent);
+    return;
+  }
+  element.style.removeProperty('--paper');
+  element.style.removeProperty('--paper-ink');
+  element.style.removeProperty('--paper-accent');
+  element.setAttribute('data-color', color);
+}
 
 function option(value: string | number, label: string, current: string | number): string {
   const selected = String(value) === String(current) ? ' selected' : '';
@@ -104,6 +163,16 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
           <div class="field" style="margin-bottom:0">
             <label for="set-autosave">自动保存延迟（毫秒）</label>
             <input class="input" id="set-autosave" type="number" min="200" max="5000" step="100" data-set="autosaveDelayMs" value="${s.autosaveDelayMs}" />
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">便笺</h2>
+          <p class="card-desc">新建便笺时使用的默认颜色。已有便笺不受影响，单篇颜色仍可在便笺右上角的色盘里随时改。</p>
+          <div class="field" style="margin-bottom:0">
+            <label>默认便笺颜色 <span class="color-current" data-default-color-label>${escapeHtml(colorLabel(s.defaultNoteColor))}</span></label>
+            <input type="hidden" data-set="defaultNoteColor" value="${escapeHtml(s.defaultNoteColor)}" />
+            ${defaultColorPickerHtml(s.defaultNoteColor)}
           </div>
         </section>
 
@@ -406,6 +475,36 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
     if (overlayLabel) overlayLabel.textContent = `${value}%`;
     document.documentElement.style.setProperty('--bg-overlay-alpha', (value / 100).toFixed(2));
   });
+
+  // 默认便笺颜色：点色块 / 拖色盘 → 写进隐藏字段，保存时随设置一起提交
+  const colorRow = container.querySelector<HTMLElement>('[data-default-color-row]');
+  const colorHidden = container.querySelector<HTMLInputElement>('input[data-set="defaultNoteColor"]');
+  const colorLabelEl = container.querySelector<HTMLElement>('[data-default-color-label]');
+  const colorCustomInput = container.querySelector<HTMLInputElement>('[data-default-color-input]');
+  const colorPreview = container.querySelector<HTMLElement>('[data-default-color-preview]');
+
+  const setDefaultColor = (value: string): void => {
+    if (!value) return;
+    if (colorHidden) colorHidden.value = value;
+    if (colorLabelEl) colorLabelEl.textContent = colorLabel(value);
+    if (colorCustomInput && isHexColor(value)) colorCustomInput.value = value;
+    colorRow?.querySelectorAll<HTMLElement>('[data-color-pick]').forEach((button) => {
+      button.classList.toggle('is-active', button.dataset.colorPick === value);
+    });
+    paintDefaultPreview(colorPreview, value);
+  };
+
+  colorRow?.querySelectorAll<HTMLElement>('[data-color-pick]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const value = button.dataset.colorPick;
+      if (value) setDefaultColor(value);
+    });
+  });
+
+  colorCustomInput?.addEventListener('input', () => setDefaultColor(colorCustomInput.value));
+  colorCustomInput?.addEventListener('change', () => setDefaultColor(colorCustomInput.value));
+
+  paintDefaultPreview(colorPreview, s.defaultNoteColor);
 
   saveButton?.addEventListener('click', () => {
     const patch: Record<string, unknown> = { webdav: {}, backgrounds: {} };

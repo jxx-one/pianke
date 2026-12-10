@@ -133,10 +133,10 @@ export const api = {
     return data.note;
   },
 
-  async createNote(): Promise<Note> {
+  async createNote(color?: string): Promise<Note> {
     const data = await request<{ note: Note }>('/api/notes', {
       method: 'POST',
-      body: JSON.stringify({ content: '' }),
+      body: JSON.stringify(color ? { content: '', color } : { content: '' }),
     });
     return data.note;
   },
@@ -218,6 +218,8 @@ export interface WebDavSettings {
 export interface AppSettings {
   siteName: string;
   siteDescription: string;
+  /** 新建便笺时的默认颜色（预设色名或 #rrggbb） */
+  defaultNoteColor: string;
   editorFontSize: number;
   editorLineHeight: number;
   editorFontFamily: "sans" | "serif";

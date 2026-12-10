@@ -46,6 +46,12 @@ const COLORS: Array<{ name: string; label: string }> = [
   { name: 'gray', label: '灰色' },
 ];
 
+/** 新建便笺使用的默认颜色（取设置里的 defaultNoteColor，非法值回落灰色） */
+function defaultNoteColor(): string {
+  const value = state.settings?.defaultNoteColor ?? 'gray';
+  return isHexColor(value) || COLORS.some((entry) => entry.name === value) ? value : 'gray';
+}
+
 interface State {
   session: SessionInfo | null;
   config: SiteConfig | null;
@@ -204,6 +210,11 @@ function applySettings(): void {
   const titleEl = root.querySelector<HTMLElement>('[data-site-name]');
   if (titleEl) titleEl.textContent = siteName;
   applyBackgrounds();
+  // 设置加载/保存后，空白便笺页也换成新的默认颜色
+  if (state.page === 'note' && !state.note) {
+    const workspace = root.querySelector<HTMLElement>('.workspace');
+    if (workspace && workspace.dataset.empty !== 'false') paintNoteColor(workspace, defaultNoteColor());
+  }
 }
 
 /** 登录页 / 笔记页背景图 + 蒙版浓度 */
@@ -436,7 +447,7 @@ function bindShell(): void {
 
 /** 便笺编辑区（应用页与「设置/分享」页切换时复用同一段结构） */
 function noteWorkspaceHtml(): string {
-  return `<main class="workspace" data-color="gray" data-empty="true" aria-label="便笺编辑区">
+  return `<main class="workspace" data-color="${defaultNoteColor()}" data-empty="true" aria-label="便笺编辑区">
       <div class="note-paper">
         <header class="note-head">
           <button class="icon-btn mobile-menu-btn" data-action="open-sidebar" aria-label="打开便笺列表">${icon.menu}</button>
@@ -733,7 +744,7 @@ async function createNote(): Promise<void> {
   try {
     ensureNotePage();
     if (state.view !== 'all') setViewUi('all');
-    const note = await api.createNote();
+    const note = await api.createNote(defaultNoteColor());
     state.notes.unshift({
       id: note.id,
       title: '',
@@ -795,7 +806,7 @@ function showEmptyWorkspace(): void {
   state.activeId = null;
   const workspace = q<HTMLElement>('.workspace');
   if (workspace) {
-    paintNoteColor(workspace, 'gray');
+    paintNoteColor(workspace, defaultNoteColor());
     workspace.dataset.empty = 'true';
   }
   const scroll = q<HTMLElement>('.note-scroll');
@@ -1671,6 +1682,7 @@ function insertEmoji(emoji: string): void {
 const FALLBACK_SETTINGS: AppSettings = {
   siteName: '片刻',
   siteDescription: '',
+  defaultNoteColor: 'gray',
   editorFontSize: 16,
   editorLineHeight: 1.85,
   editorFontFamily: 'sans',

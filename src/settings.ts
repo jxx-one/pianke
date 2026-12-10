@@ -29,9 +29,24 @@ export interface BackgroundSettings {
   overlay: number;
 }
 
+/** 预设便笺色名（与 db / 前端 COLORS 保持一致） */
+export const NOTE_COLOR_NAMES = ['yellow', 'green', 'pink', 'purple', 'blue', 'gray'] as const;
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** 默认便笺颜色：预设色名或自定义 #rrggbb，非法值回落到 gray */
+export function normalizeNoteColor(value: unknown): string {
+  if (typeof value !== 'string') return 'gray';
+  const raw = value.trim().toLowerCase();
+  if ((NOTE_COLOR_NAMES as readonly string[]).includes(raw)) return raw;
+  return HEX_COLOR.test(raw) ? raw : 'gray';
+}
+
 export interface AppSettings {
   siteName: string;
   siteDescription: string;
+  /** 新建便笺时的默认颜色（预设色名或 #rrggbb） */
+  defaultNoteColor: string;
   editorFontSize: number;
   editorLineHeight: number;
   editorFontFamily: 'sans' | 'serif';
@@ -53,6 +68,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   siteName: '片刻',
   siteDescription: '记下此刻，片刻成笺',
+  defaultNoteColor: 'gray',
   editorFontSize: 16,
   editorLineHeight: 1.85,
   editorFontFamily: 'sans',
@@ -95,6 +111,7 @@ function normalize(raw: unknown): AppSettings {
   return {
     siteName: (typeof input.siteName === 'string' ? input.siteName : DEFAULT_SETTINGS.siteName).slice(0, 60) || DEFAULT_SETTINGS.siteName,
     siteDescription: (typeof input.siteDescription === 'string' ? input.siteDescription : DEFAULT_SETTINGS.siteDescription).slice(0, 160),
+    defaultNoteColor: normalizeNoteColor(input.defaultNoteColor),
     // 字号 / 行距的范围故意放宽，字号 12–48px、行距 1.2–3.6
     editorFontSize: clamp(input.editorFontSize, 12, 48, DEFAULT_SETTINGS.editorFontSize),
     editorLineHeight: clamp(input.editorLineHeight, 1.2, 3.6, DEFAULT_SETTINGS.editorLineHeight),
@@ -143,6 +160,7 @@ export async function loadSettings(env: Env): Promise<AppSettings> {
 export interface SettingsPatch {
   siteName?: string;
   siteDescription?: string;
+  defaultNoteColor?: string;
   editorFontSize?: number;
   editorLineHeight?: number;
   editorFontFamily?: 'sans' | 'serif';
