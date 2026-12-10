@@ -27,6 +27,8 @@ export interface BackupResult {
   message: string;
   file?: string;
   removed?: number;
+  /** 清理旧备份时的失败原因（上传本身可能仍成功） */
+  pruneError?: string;
   skipped?: boolean;
 }
 
@@ -58,11 +60,32 @@ export function buildBackupPayload(siteName: string, notes: unknown[]): string {
   );
 }
 
+interface RemoteBackup {
+  name: string;
+  /** 解析后的绝对 URL，可直接 fetch */
+  url: string;
+}
+
+/**
+ * PROPFIND 返回的 href 有三种形态：完整 URL（mod_dav）、只有绝对路径
+ * （Nextcloud / 坚果云 / InfiniCLOUD 的 /remote.php/dav/...）、相对当前目录。
+ * 后两种直接丢给 fetch 会抛 Failed to parse URL —— 之前删不掉旧备份就是这个原因，
+ * 异常又被吞掉，所以面板上永远显示「备份成功」。
+ */
+function resolveDavHref(href: string, base: string): string {
+  try {
+    return new URL(href, base).toString();
+  } catch {
+    return href;
+  }
+}
+
 async function propfindBackups(
   dav: WebDavSettings,
   password: string,
-): Promise<Array<{ href: string; name: string }>> {
-  const response = await davFetch(folderUrl(dav), {
+): Promise<{ backups: RemoteBackup[]; listed: boolean }> {
+  const base = folderUrl(dav);
+  const response = await davFetch(base, {
     method: 'PROPFIND',
     headers: {
       Authorization: basicAuth(dav.username, password),
@@ -74,38 +97,64 @@ async function propfindBackups(
   if (!response.ok) throw new Error(`PROPFIND 失败：HTTP ${response.status}`);
   const xml = await response.text();
 
-  const entries: Array<{ href: string; name: string }> = [];
+  // 响应里有多少个 <d:response>：用来区分「目录里确实没旧文件」和「服务器没给列表」
+  const listed = (xml.match(/<(?:[A-Za-z0-9_.-]+:)?response(?:\s[^>]*)?>/gi) ?? []).length > 1;
+
+  const backups: RemoteBackup[] = [];
   const pattern = /<[^>]*href[^>]*>([^<]+)<\/[^>]*href[^>]*>/gi;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(xml)) !== null) {
     const raw = match[1];
     if (!raw) continue;
-    const href = raw.trim();
-    const decoded = decodeURIComponent(href);
-    const name = decoded.replace(/\/+$/, '').split('/').pop() ?? '';
+    const href = raw.trim().replace(/&amp;/g, '&');
+    let name: string;
+    try {
+      name = decodeURIComponent(href).replace(/\/+$/, '').split('/').pop() ?? '';
+    } catch {
+      continue;
+    }
     if (!name.startsWith('notes-backup-') || !name.endsWith('.json')) continue;
-    entries.push({ href, name });
+    backups.push({ name, url: resolveDavHref(href, base) });
   }
-  return entries;
+  return { backups, listed };
+}
+
+interface PruneResult {
+  removed: number;
+  /** 清理失败或无法判断时的说明 */
+  error?: string;
 }
 
 /** 按保留份数删除旧备份 */
-async function pruneRemote(env: Env, dav: WebDavSettings, password: string): Promise<number> {
-  const entries = await propfindBackups(dav, password);
-  if (entries.length <= dav.retention) return 0;
+async function pruneRemote(dav: WebDavSettings, password: string): Promise<PruneResult> {
+  const { backups, listed } = await propfindBackups(dav, password);
+  if (!listed) {
+    return {
+      removed: 0,
+      error: 'PROPFIND 没有返回目录条目，无法清理旧备份（检查地址是否指向目录、末尾带 /，以及网盘是否支持 Depth: 1）',
+    };
+  }
+  if (backups.length <= dav.retention) return { removed: 0 };
 
-  const sorted = entries.sort((a, b) => (a.name < b.name ? 1 : -1));
+  const sorted = [...backups].sort((a, b) => (a.name < b.name ? 1 : -1));
   const stale = sorted.slice(dav.retention);
   let removed = 0;
+  const failures: string[] = [];
   for (const item of stale) {
     try {
-      const res = await davFetch(item.href, { method: 'DELETE', headers: { Authorization: basicAuth(dav.username, password) } });
+      const res = await davFetch(item.url, {
+        method: 'DELETE',
+        headers: { Authorization: basicAuth(dav.username, password) },
+      });
       if (res.ok || res.status === 404) removed += 1;
-    } catch {
-      /* 单条失败不影响整体 */
+      else failures.push(`${item.name}（HTTP ${res.status}）`);
+    } catch (error) {
+      failures.push(`${item.name}（${error instanceof Error ? error.message : '网络错误'}）`);
     }
   }
-  return removed;
+  if (failures.length === 0) return { removed };
+  const detail = failures.slice(0, 2).join('、');
+  return { removed, error: `清理失败 ${failures.length} 份：${detail}${failures.length > 2 ? ' 等' : ''}` };
 }
 
 /** 允许提前执行的宽限，抵消 cron tick 与到期点错位 */
@@ -153,16 +202,17 @@ export async function runBackup(env: Env, options: { force?: boolean } = {}): Pr
     return { ok: false, message };
   }
 
-  let removed = 0;
+  let prune: PruneResult = { removed: 0 };
   try {
-    removed = await pruneRemote(env, dav, password);
-  } catch {
-    /* 清理失败不影响备份结果 */
+    prune = await pruneRemote(dav, password);
+  } catch (error) {
+    prune = { removed: 0, error: `清理旧备份失败：${error instanceof Error ? error.message : '网络错误'}` };
   }
 
-  const message = `成功：${fileName}（${notes.length} 篇${removed > 0 ? `，清理 ${removed} 份旧备份` : ''}）`;
+  let message = `成功：${fileName}（${notes.length} 篇${prune.removed > 0 ? `，清理 ${prune.removed} 份旧备份` : ''}）`;
+  if (prune.error) message += `；${prune.error}`;
   await markBackupRun(env, message);
-  return { ok: true, message, file: fileName, removed };
+  return { ok: true, message, file: fileName, removed: prune.removed, pruneError: prune.error };
 }
 
 /** Cron 入口：每小时触发一次，是否真正备份由 intervalHours 决定 */
