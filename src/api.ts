@@ -380,6 +380,15 @@ api.post('/notes', async (c) => {
   return c.json({ note }, 201);
 });
 
+/** 全局应用颜色：把全部便笺（含归档）统一换成指定颜色，之后每篇仍可在色盘里单独改 */
+api.post('/notes/color', async (c) => {
+  const body = await readJson(c);
+  const color = readColor(body);
+  if (!color) return c.json({ error: 'invalid_color', message: '颜色格式不正确' }, 400);
+  const updated = await db.setAllNoteColors(c.env.DB, color);
+  return c.json({ ok: true, color, updated });
+});
+
 api.get('/notes/:id', async (c) => {
   const note = await db.getNote(c.env.DB, c.req.param('id'));
   if (!note) return c.json({ error: 'not_found', message: '便笺不存在' }, 404);

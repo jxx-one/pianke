@@ -9,6 +9,8 @@ export interface SettingsContext {
   settings: AppSettings;
   onBack: () => void;
   onSaved: (settings: AppSettings) => void;
+  /** 全局应用颜色后同步内存里的便笺颜色（设置页不重建笔记 DOM，回到便笺页时会用到） */
+  onColorsApplied: (color: string) => void;
   onPassword: () => void;
   onLogout: () => void;
   onOpenShares: () => void;
@@ -168,11 +170,19 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
 
         <section class="card">
           <h2 class="card-title">便笺</h2>
-          <p class="card-desc">新建便笺时使用的默认颜色。已有便笺不受影响，单篇颜色仍可在便笺右上角的色盘里随时改。</p>
+          <p class="card-desc">新建便笺时使用的默认颜色；已有便笺不受影响。要统一换色，用下面的「应用到全部便笺」。单篇颜色仍可在便笺右上角的色盘里随时改。</p>
           <div class="field" style="margin-bottom:0">
             <label>默认便笺颜色 <span class="color-current" data-default-color-label>${escapeHtml(colorLabel(s.defaultNoteColor))}</span></label>
             <input type="hidden" data-set="defaultNoteColor" value="${escapeHtml(s.defaultNoteColor)}" />
             ${defaultColorPickerHtml(s.defaultNoteColor)}
+            <div class="apply-color-row">
+              <button class="btn btn-ghost" type="button" data-apply-color>应用到全部便笺</button>
+              <label class="switch-row apply-color-default">
+                <input type="checkbox" data-apply-color-default checked />
+                <span>同时设为默认颜色</span>
+              </label>
+              <span class="apply-color-hint" data-apply-color-hint>把现有全部便笺（含归档）统一换成上面选中的颜色，之后仍可单篇改。</span>
+            </div>
           </div>
         </section>
 
@@ -483,8 +493,26 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
   const colorCustomInput = container.querySelector<HTMLInputElement>('[data-default-color-input]');
   const colorPreview = container.querySelector<HTMLElement>('[data-default-color-preview]');
 
+  // 「应用到全部便笺」：两段式按钮。第一下只进入确认态，第二下才真正写入，
+  // 换颜色 / 保存设置 / 离开设置页都会撤回确认态，避免手滑把全部便笺刷成一个色。
+  const applyButton = container.querySelector<HTMLButtonElement>('[data-apply-color]');
+  const applyDefaultInput = container.querySelector<HTMLInputElement>('[data-apply-color-default]');
+  const applyHint = container.querySelector<HTMLElement>('[data-apply-color-hint]');
+  const APPLY_IDLE_TEXT = '应用到全部便笺';
+  let armedColor: string | null = null;
+
+  const disarmApply = (): void => {
+    armedColor = null;
+    if (!applyButton) return;
+    applyButton.disabled = false;
+    applyButton.textContent = APPLY_IDLE_TEXT;
+    applyButton.classList.remove('is-armed');
+    applyButton.removeAttribute('title');
+  };
+
   const setDefaultColor = (value: string): void => {
     if (!value) return;
+    if (armedColor && armedColor !== value) disarmApply();
     if (colorHidden) colorHidden.value = value;
     if (colorLabelEl) colorLabelEl.textContent = colorLabel(value);
     if (colorCustomInput && isHexColor(value)) colorCustomInput.value = value;
@@ -505,6 +533,48 @@ export function renderSettingsPage(container: HTMLElement, ctx: SettingsContext)
   colorCustomInput?.addEventListener('change', () => setDefaultColor(colorCustomInput.value));
 
   paintDefaultPreview(colorPreview, s.defaultNoteColor);
+
+  applyButton?.addEventListener('click', () => {
+    // 取当前选中的颜色（可能还没点「保存设置」，所以读隐藏字段而不是 s.defaultNoteColor）
+    const color = colorHidden?.value || s.defaultNoteColor;
+
+    if (armedColor !== color) {
+      armedColor = color;
+      applyButton.textContent = `再点一次确认（${colorLabel(color)}）`;
+      applyButton.classList.add('is-armed');
+      applyButton.title = `再点一次就把全部便笺换成${colorLabel(color)}`;
+      applyHint?.setAttribute('data-apply-state', 'armed');
+      return;
+    }
+
+    applyButton.disabled = true;
+    applyButton.textContent = '应用中…';
+    void (async () => {
+      try {
+        const result = await extraApi.applyColorToAllNotes(color);
+        const makeDefault = applyDefaultInput?.checked === true;
+        if (makeDefault) {
+          const settings = await extraApi.saveSettings({ defaultNoteColor: color });
+          setDefaultColor(settings.defaultNoteColor);
+          ctx.onSaved(settings);
+        }
+        ctx.onColorsApplied(color);
+        disarmApply();
+        ctx.toast(
+          result.updated > 0
+            ? `已把 ${result.updated} 篇便笺换成${colorLabel(color)}${makeDefault ? '，并设为默认颜色' : ''}`
+            : `所有便笺已经是${colorLabel(color)}${makeDefault ? '，默认颜色已更新' : ''}`,
+        );
+        if (applyHint) {
+          applyHint.removeAttribute('data-apply-state');
+          applyHint.textContent = `上次应用：${colorLabel(color)}${makeDefault ? ' · 已设为默认颜色' : ''}。单篇颜色仍可在便笺右上角的色盘里单独换。`;
+        }
+      } catch (error) {
+        disarmApply();
+        ctx.toast(error instanceof Error ? error.message : '应用颜色失败', 'error');
+      }
+    })();
+  });
 
   saveButton?.addEventListener('click', () => {
     const patch: Record<string, unknown> = { webdav: {}, backgrounds: {} };

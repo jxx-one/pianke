@@ -159,9 +159,8 @@ function q<T extends Element>(selector: string): T | null {
 
 /* ----------------------------------- 启动 ---------------------------------- */
 
-initTheme();
-initSidebarWidth();
-void boot();
+// 注意：启动调用必须放在文件末尾——侧栏宽度等常量在后面才初始化，
+// 在模块顶部就调用 initSidebarWidth() 会撞上 TDZ 直接白屏。
 
 async function boot(): Promise<void> {
   // 自定义分享前缀（如 /p/<token>）会落到 SPA，这里直接渲染分享页
@@ -1723,6 +1722,11 @@ function openSettingsPage(): void {
       applySettings();
       startSync();
     },
+    // 设置页里「应用到全部便笺」成功后：把内存里的颜色同步过来，回到便笺页就能看到新颜色
+    onColorsApplied: (color) => {
+      if (state.note) state.note = { ...state.note, color };
+      state.notes = state.notes.map((note) => ({ ...note, color }));
+    },
     onPassword: openPasswordDialog,
     onLogout: () => void logout(),
     onOpenShares: openSharesPage,
@@ -2441,6 +2445,12 @@ async function exportNoteMarkdown(noteId: string): Promise<void> {
     handleError(error);
   }
 }
+
+/* ----------------------------------- 启动 ---------------------------------- */
+
+initTheme();
+initSidebarWidth();
+void boot();
 
 
 

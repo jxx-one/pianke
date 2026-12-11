@@ -283,6 +283,18 @@ export async function updateNote(db: D1Database, id: string, patch: NotePatch): 
   return getNote(db, id);
 }
 
+/**
+ * 把全部便笺（含归档）统一换成同一个颜色，返回真正被改动的条数。
+ * 只动 color：不改 updated_at，列表仍按原来的编辑时间排序，内容与版本历史都不受影响。
+ */
+export async function setAllNoteColors(db: D1Database, color: string): Promise<number> {
+  const result = await db
+    .prepare('UPDATE notes SET color = ? WHERE color IS NULL OR color <> ?')
+    .bind(color, color)
+    .run();
+  return result.meta.changes ?? 0;
+}
+
 export async function deleteNote(db: D1Database, id: string): Promise<boolean> {
   const result = await db.prepare('DELETE FROM notes WHERE id = ?').bind(id).run();
   return (result.meta.changes ?? 0) > 0;

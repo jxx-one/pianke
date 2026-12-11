@@ -289,6 +289,15 @@ export const extraApi = {
     return data.settings;
   },
 
+  /** 应用全局颜色：把所有便笺（含归档）统一换成这个颜色，返回被改动的条数 */
+  async applyColorToAllNotes(color: string): Promise<{ color: string; updated: number }> {
+    const data = await request<{ ok: boolean; color: string; updated: number }>("/api/notes/color", {
+      method: "POST",
+      body: JSON.stringify({ color }),
+    });
+    return { color: data.color, updated: data.updated };
+  },
+
   async listVersions(noteId: string): Promise<VersionMeta[]> {
     const data = await request<{ versions: VersionMeta[] }>(
       `/api/notes/${encodeURIComponent(noteId)}/versions`,

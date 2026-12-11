@@ -2294,6 +2294,47 @@ body.is-resizing-row * {
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
+/* 设置页：把选中的颜色应用到全部便笺 */
+
+.apply-color-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--border);
+}
+
+.apply-color-row .btn {
+  height: 34px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+
+.apply-color-row .btn.is-armed {
+  border-color: var(--focus);
+  color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 10%, transparent);
+}
+
+.apply-color-default {
+  margin: 0;
+  font-size: 13px;
+}
+
+.apply-color-hint {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.apply-color-hint[data-apply-state='armed'] {
+  color: var(--focus);
+}
+
 /* ------------------------------ 分享二维码 ------------------------------ */
 
 .qr-modal {
